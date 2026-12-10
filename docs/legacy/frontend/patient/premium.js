@@ -36,13 +36,6 @@
     $('navigation').classList.remove('open');
     $('navToggle').setAttribute('aria-expanded', 'false');
   }));
-  if ('IntersectionObserver' in window) {
-    const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-      if (entry.isIntersecting) document.querySelectorAll('#navigation a').forEach(a => a.classList.toggle('active', a.hash === '#' + entry.target.id));
-    }), { rootMargin: '-15% 0px -65% 0px', threshold: 0 });
-    document.querySelectorAll('main section[id]').forEach(section => observer.observe(section));
-  }
-  $('copyrightYear').textContent = new Date().getFullYear();
   $('viewDoctor').addEventListener('click', () => { openChat(); sendPatientMessageToBackend('Doctor profile'); });
   $('contactStaff').addEventListener('click', () => { openChat(); document.querySelector('[data-action="speakToStaff"]').click(); });
   async function request(url, options = {}) {
@@ -61,7 +54,9 @@
       $('providerSpecialty').textContent = provider ? (provider.specialty || 'Specialty information is currently being updated.') : 'Please contact clinic staff for assistance.';
       $('providerQualifications').textContent = provider ? (provider.qualifications || []).join(' · ') : '';
       const select = document.querySelector('#bookingForm select[name="doctor"]'); select.replaceChildren();
-      const option = document.createElement('option'); option.value = provider?.id || ''; option.textContent = provider ? provider.name + ' | ' + (provider.qualifications || []).slice(0,2).join(' | ') : 'Doctor details not yet verified'; select.append(option);
+      for (const doctor of approvedKnowledge.doctors) select.append(new Option(doctor.name,doctor.id));
+      if (provider) select.value = provider.id;
+      else select.append(new Option('Doctor details not yet verified',''));
       if (typeof CONFIG !== 'undefined') Object.assign(CONFIG.doctor, { name: provider?.name || 'Doctor not yet verified', specialty: provider?.specialty || '' });
       $('clinicAddress').textContent = clinic.address || 'Please contact clinic staff for the current address.';
       const phone = $('clinicPhone');
@@ -77,7 +72,7 @@
       }
       if (!hours.childElementCount) hours.textContent = 'Confirm current hours with clinic staff.';
       $('doctorAvailability').textContent = approvedKnowledge.schedule.verified && approvedKnowledge.doctors.length ? `${provider?.name}: ${(provider?.qualifications || []).join(' | ')}. ${Object.entries(clinic.weeklySchedule || {}).map(([day,s]) => day + ': ' + (s.active ? s.open + '-' + s.close : 'Closed')).join('; ')}. ${approvedKnowledge.schedule.slotMinutes}-minute appointments. Select a date for live availability.` : 'Consultation availability has not yet been verified.';
-      $('bookingSummary').textContent = $('doctorAvailability').textContent;
+      $('bookingSummary').textContent = 'Choose a date and time to review your appointment.';
       // Keep existing assistant contact utilities in sync with admin-configured records.
       if (typeof CONFIG !== 'undefined') Object.assign(CONFIG.clinic, { name: clinic.name, city: clinic.city, address: clinic.address, phone: clinic.phone });
     } catch (error) {
@@ -97,13 +92,13 @@
       const available = services.filter(service => service.active !== false);
       available.forEach((service, index) => {
         const card = document.createElement('article'); card.className = 'service-card'; if (index >= 6) card.hidden = true;
-        const number = document.createElement('span'); number.className = 'service-number'; number.textContent = String(index + 1).padStart(2, '0');
-        const icon = document.createElement('span'); icon.className = 'round-icon'; icon.textContent = ['♡', '✚', '⌁'][index % 3]; icon.setAttribute('aria-hidden', 'true');
+        
+        const icon = document.createElement('span'); icon.className = 'round-icon'; icon.textContent = '✚'; icon.setAttribute('aria-hidden', 'true');
         const title = document.createElement('h3'); title.textContent = service.title;
         const description = document.createElement('p'); description.textContent = service.description;
         const action = document.createElement('button'); action.className = 'text-link'; action.type = 'button'; action.textContent = 'Learn More →';
         action.addEventListener('click', () => { openChat(); addUserMessage('Tell me about ' + service.title); sendPatientMessageToBackend('Tell me about ' + service.title); });
-        card.append(number, icon, title, description, action); container.append(card);
+        card.append(icon, title, description, action); container.append(card);
       });
       if (available.length > 6) {
         const more = document.createElement('button'); more.type = 'button'; more.className = 'text-link all-services'; more.textContent = 'Explore all services →'; more.setAttribute('aria-expanded', 'false');
@@ -119,7 +114,7 @@
   const form = $('bookingForm'), dateInput = form.elements.date;
   dateInput.min = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Karachi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   let selectedTime = '', sequence = 0, submitting = false, completed = false;
-  let lastBookingKey = '';
+  let bookingKey = '', accessKey = '';
   async function loadSlots() {
     const current = ++sequence;
     selectedTime = ''; $('confirmBooking').disabled = true;
@@ -127,8 +122,6 @@
     $('bookingSlots').textContent = 'Checking current availability…';
     if (!dateInput.value) { $('bookingSlots').textContent = 'Select a date to check availability.'; return; }
     dateInput.setCustomValidity('');
-    const day = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'][new Date(dateInput.value + 'T00:00:00Z').getUTCDay()];
-    if (clinic?.weeklySchedule?.[day]?.active === false) { dateInput.setCustomValidity('The doctor is unavailable on this day. Please choose an open weekday.'); $('bookingSlots').textContent = dateInput.validationMessage; return; }
     try {
       const data = await request('/api/appointments/slots?date=' + encodeURIComponent(dateInput.value) + '&doctorId=' + encodeURIComponent(form.elements.doctor.value));
       if (current !== sequence) return;
@@ -152,6 +145,8 @@
     }
   }
   dateInput.addEventListener('change', () => { if (!completed) loadSlots(); });
+  form.elements.doctor.addEventListener('change',loadSlots);
+  window.addEventListener('nmc-slot-change',loadSlots);
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (submitting || completed || !selectedTime || !form.reportValidity()) return;
@@ -159,10 +154,18 @@
     try {
       if (!clinic) { await loadClinic(); if (!clinic) throw new Error('Clinic details could not be verified. Please retry.'); }
       const payload = { doctorId: form.elements.doctor.value, source: 'website_form', patientName: form.elements.patientName.value.trim(), phone: form.elements.phone.value.trim(), appointmentType: 'In-Person Appointment', clinic: clinic.name, city: clinic.city, date: dateInput.value, time: selectedTime };
-      const bookingKey = JSON.stringify(payload);
-      if (lastBookingKey === bookingKey) throw new Error('This booking has already been confirmed.');
-      const result = await request('/api/appointments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-      lastBookingKey = bookingKey; completed = true;
+      payload.notes = form.elements.notes.value.trim();
+      const fingerprint = JSON.stringify(payload);
+      if (bookingKey !== fingerprint) {
+        bookingKey = fingerprint;
+        accessKey = nmcPortal.newKey();
+      }
+      const result = await nmcPortal.request('/bookings', { method:'POST', body:{ ...payload, accessKey } });
+      nmcPortal.saveKey(result.appointmentId,accessKey);
+      await loadSlots();
+      completed = true;
+      bookingKey = '';
+      accessKey = '';
       $('bookingStatus').textContent = `Appointment confirmed. Reference: ${result.appointmentId}. Token: ${result.tokenNumber}. ${payload.date}, ${payload.time}. Please save these details.`;
       $('confirmBooking').textContent = 'Appointment confirmed ✓';
       [...form.elements].forEach(el => { el.disabled = true; });
@@ -170,7 +173,7 @@
       again.onclick = () => { completed = false; form.reset(); [...form.elements].forEach(el => { el.disabled = false; }); $('confirmBooking').disabled = true; $('confirmBooking').textContent = 'Confirm Appointment ↗'; $('bookingStatus').textContent = ''; selectedTime = ''; $('bookingSlots').textContent = 'Select a date to check availability.'; again.remove(); };
       $('bookingStatus').after(again);
     } catch (error) {
-      $('bookingStatus').textContent = error.name === 'TimeoutError' ? 'Confirmation took too long. Check your appointment with the concierge before retrying to avoid a duplicate.' : error.message;
+      $('bookingStatus').textContent = error.name === 'TimeoutError' ? 'Confirmation took too long. Retry this request to check whether the booking was saved.' : error.message;
       $('confirmBooking').textContent = 'Retry confirmation ↗';
       if (error.status === 409) { await loadSlots(); $('confirmBooking').textContent = 'Confirm Appointment ↗'; }
     } finally { submitting = false; $('confirmBooking').disabled = completed || !selectedTime; }
@@ -180,7 +183,7 @@
     if (!contact.reportValidity() || button.disabled) return;
     button.disabled = true; $('contactStatus').textContent = 'Sending your enquiry…';
     try {
-      await request('/api/staff/handover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId: state.sessionId, patientName: contact.elements.patientName.value.trim(), phone: contact.elements.phone.value.trim(), message: contact.elements.message.value.trim() }) });
+      await request('/api/staff/handover', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-NMC-Patient': '1' }, body: JSON.stringify({ patientName: contact.elements.patientName.value.trim(), phone: contact.elements.phone.value.trim(), message: contact.elements.message.value.trim() }) });
       $('contactStatus').textContent = 'Your enquiry has been sent to clinic staff.'; contact.reset();
     } catch (error) { $('contactStatus').textContent = 'Your enquiry could not be sent. Please retry.'; }
     finally { button.disabled = false; }

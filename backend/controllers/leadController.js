@@ -358,16 +358,16 @@ const getLeadById = async (req, res, next) => {
 const updateLead = async (req, res, next) => {
     try {
         const { id } = req.params;
-        const updates = req.body;
-
-        // Remove protected fields from direct update
-        delete updates._id;
-        delete updates.leadId;
-
+        const fields = ['patientName','phone','email','city','source','campaignName','interestedTreatment',
+            'leadStatus','priority','assignedTo','notes','tags'];
+        if (!req.body || Array.isArray(req.body) || Object.keys(req.body).some(key => !fields.includes(key))) {
+            return errorResponse(res,400,'Invalid lead update fields.');
+        }
+        const updates = Object.fromEntries(Object.entries(req.body).filter(([key]) => fields.includes(key)));
         const updated = await AdsLead.findOneAndUpdate(
             { $or: [{ _id: id.match(/^[0-9a-fA-F]{24}$/) ? id : null }, { leadId: id }] },
-            updates,
-            { new: true }
+            { $set: updates },
+            { returnDocument:'after', runValidators: true }
         ).populate('linkedAppointment');
 
         if (!updated) return errorResponse(res, 404, 'Lead not found.');

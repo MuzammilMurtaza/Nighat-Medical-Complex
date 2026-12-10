@@ -1,3 +1,5 @@
+const patientAccess = require('../middleware/patientAccess');
+const patientChatAccess = new (require('node:async_hooks').AsyncLocalStorage)();
 /** Shared Nighat Medical Complex conversation engine for website and WhatsApp. */
 
 const mongoose = require('mongoose');
@@ -701,12 +703,12 @@ async function handleManageWorkflowStep(sessionDoc, cleanMsg, cleanPayload, lowe
             try {
                 const cleanQuery = query.replace(/[#\s]/g, '');
                 appointments = await Appointment.find({
-                    $or: [
-                        { appointmentId: new RegExp(`^${cleanQuery}$`, 'i') },
+                    $and: [patientAccess.scope(patientChatAccess.getStore()?.grants || []), { $or: [
+                        { appointmentId: cleanQuery.toUpperCase() },
                         { tokenNumber: cleanQuery },
                         { phone: cleanQuery },
-                        { phone: new RegExp(`${cleanQuery.slice(-7)}$`) }
-                    ]
+                        { phone: cleanQuery.replace(/^\+92/, '0') }
+                    ] }]
                 }).sort({ createdAt: -1 }).limit(3).lean();
             } catch (e) {}
         }
@@ -787,7 +789,7 @@ async function handleManageWorkflowStep(sessionDoc, cleanMsg, cleanPayload, lowe
             const apptId = sessionDoc.workflowData.selectedAppointmentId;
             try {
                 if (!isDBConnected()) throw new Error('Database unavailable');
-                const saved = await Appointment.findOneAndUpdate({appointmentId:apptId},{$set:{status:'cancelled',cancelledAt:new Date()}},{new:true});
+                const saved = await Appointment.findOneAndUpdate({...patientAccess.scope(patientChatAccess.getStore()?.grants || []),appointmentId:apptId,status:{$in:['pending','Pending','confirmed','Confirmed','rescheduled','Rescheduled']}},{$set:{status:'cancelled',cancelledAt:new Date()}},{returnDocument:'after'});
                 if (!saved) throw new Error('Appointment not found');
             } catch (_) {
                 return recordAiMessage(sessionDoc,currentLang === 'ur' ? 'منسوخی محفوظ نہیں ہو سکی۔ براہ کرم دوبارہ کوشش کریں۔' : 'Cancellation could not be saved. Please retry.',MESSAGES.COMMON_NAV[currentLang],'TEXT','MANAGE','MANAGE_CANCEL_CONFIRM');
@@ -843,7 +845,12 @@ async function handleManageWorkflowStep(sessionDoc, cleanMsg, cleanPayload, lowe
         const apptId = sessionDoc.workflowData.selectedAppointmentId;
         const newDate = sessionDoc.workflowData.newDate;
 
-        try { await require('./bookingService').rescheduleBooking(apptId,{date:newDate,time:newSlot,doctorId:sessionDoc.workflowData.doctorId}); }
+        try {
+            const owned = await Appointment.findOne({ ...patientAccess.scope(patientChatAccess.getStore()?.grants || []), appointmentId: apptId,
+                status: { $in: ['pending','Pending','confirmed','Confirmed','rescheduled','Rescheduled'] } }).select('+accessHash');
+            if (!owned) throw new Error('Verified appointment required.');
+            await require('./bookingService').rescheduleBooking(apptId,{date:newDate,time:newSlot,doctorId:owned.doctorId},{accessHash:owned.accessHash,status:owned.status});
+        }
         catch(error){return promptSlotSelection(sessionDoc,newDate,newDate,currentLang,error.statusCode ? error.message : 'Rescheduling could not be saved. Please retry.','MANAGE','MANAGE_RESCHEDULE_SLOT');}
 
         sessionDoc.activeWorkflow = null;
@@ -951,15 +958,28 @@ async function executeAtomicBooking(sessionDoc, currentLang) {
     const source = channel === 'whatsapp' ? 'whatsapp' : 'website_chat';
 
     let savedAppointment;
+    const access = patientChatAccess.getStore();
+    if (access && !access.key) {
+        const message = currentLang === 'ur' ? 'اپائنٹمنٹ بک کرنے کے لیے ڈیش بورڈ استعمال کریں۔' : 'Use the patient dashboard to book securely.';
+        return recordAiMessage(sessionDoc, message, MESSAGES.COMMON_NAV[currentLang], 'TEXT', 'APPOINTMENT', 'AWAITING_CONFIRM');
+    }
     try {
         savedAppointment = await require('./bookingService').bookAppointment({
             patientName, phone, date, time, clinic, city, source, doctorId: data.doctorId,
-            appointmentType: 'In-Person Appointment'
+            appointmentType: 'In-Person Appointment',
+            accessHash: access?.key ? patientAccess.hashKey(access.key) : undefined
         });
+        if (access?.key) {
+            if (!patientAccess.matches(savedAppointment.accessHash, access.key)) {
+                throw Object.assign(new Error('Use your existing access key or contact clinic staff.'), { statusCode: 409 });
+            }
+            access.onBooked(savedAppointment.appointmentId);
+        }
     } catch (err) {
         if (err.statusCode === 409 || err.statusCode === 400) {
             return promptSlotSelection(sessionDoc, date, data.dateLabel || date, currentLang, err.message);
         }
+        console.error('[Booking] Storage error', err.name, err.code);
         const errMsg = currentLang === 'ur'
             ? 'بکنگ محفوظ نہیں ہو سکی۔ براہ کرم دوبارہ کوشش کریں یا کلینک کے عملے سے رابطہ کریں۔'
             : 'Your appointment could not be saved. Please retry or contact clinic staff.';
@@ -1086,7 +1106,7 @@ async function recordAiMessage(sessionDoc, text, options = [], contentType = 'TE
         sessionDoc.markModified('messages');
     }
     if (isDBConnected() && typeof sessionDoc.save === 'function') {
-        await sessionDoc.save().catch(e => console.warn('[ConversationEngine] Save note:', e.message));
+        await sessionDoc.save().catch(e => console.warn('[ConversationEngine] Save note:', e.name));
     } else {
         memorySessionStore.set(sessionDoc.sessionId, sessionDoc);
     }
@@ -1181,7 +1201,9 @@ function formatWhatsAppPayload(toPhone, engineResult) {
     };
 }
 
-async function processConversationMessage(input) { return knowledge.withKnowledge(() => processConversationWithContext(input)); }
+async function processConversationMessage(input) {
+    return patientChatAccess.run(input.patientAccess, () => knowledge.withKnowledge(() => processConversationWithContext(input)));
+}
 
 module.exports = {
     processConversationMessage,

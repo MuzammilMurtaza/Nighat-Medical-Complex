@@ -243,6 +243,28 @@
                 <!-- OVERVIEW PAGE -->
                 <section class="admin-page active-page" id="overviewPage" data-admin-page="overview">
                     
+                    <div class="operations-grid">
+                        <section class="dashboard-panel operations-panel" id="operationsBooking">
+                            <h2>Quick appointment booking</h2>
+                            <form id="operationsForm">
+                                <label>Patient name<input class="form-input" name="patientName" required maxlength="160"></label>
+                                <label>Phone<input class="form-input" name="phone" type="tel" required></label>
+                                <label>Doctor<select class="form-input" name="doctorId" required></select></label>
+                                <label>Calendar date<input class="form-input" name="date" type="date" required></label>
+                                <label>Available times<select class="form-input" name="time" required></select></label>
+                                <button class="btn-primary" disabled>Book appointment</button>
+                                <p id="operationsBookingStatus" role="status"></p>
+                            </form>
+                        </section>
+                        <section class="dashboard-panel operations-panel">
+                            <h2>Appointment operations</h2>
+                            <label>Find a patient or appointment<input id="operationsSearch" class="form-input" type="search"></label>
+                            <label>Calendar filter<input id="operationsDate" class="form-input" type="date"></label>
+                            <p id="operationsActivity"></p>
+                            <div id="operationsWeek" class="operations-week" aria-label="Appointment calendar"></div>
+                            <div id="operationsAppointments"></div>
+                        </section>
+                    </div>
                     <!-- Welcome Hero Card -->
                     <div class="overview-hero-card">
                         <div class="hero-left">

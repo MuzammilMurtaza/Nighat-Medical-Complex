@@ -2,6 +2,7 @@
 window.lucide = {
   createIcons() {
     const paths = {
+      bell: ['M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9', 'M10 21h4'],
       send: ['m22 2-7 20-4-9-9-4Z', 'm22 2-11 11'],
       paperclip: ['m21 11-8 8a5 5 0 0 1-7-7l9-9a3 3 0 0 1 4 4l-9 9a1 1 0 0 1-2-2l8-8'],
       languages: ['M4 5h12M10 3v2M6 5c0 5 4 9 8 11M14 5c0 5-4 9-10 11M14 21l4-10 4 10M15 18h6'],

@@ -1,0 +1,7 @@
+# Performance audit
+
+Eight sequential browser-host loopback requests per route were measured through the running Vite proxy and local MongoDB. Ready median/max was 12/419 ms, public clinic knowledge was 15/23 ms, and weekday slot availability was 26/40 ms. The ready sample includes connection warm-up. These are single-host timings without concurrent load or a production network.
+
+The final timed Chromium run observed 2,646 ms from navigation start to a populated doctor selector, 9,310 ms from staff reschedule submission to the patient view updating, and 286 ms from patient cancellation confirmation to the visible staff list updating. An earlier Chromium run observed 1,667 ms and 6,452 ms for the first two measurements. These are observed examples, not percentiles or latency guarantees. Visible staff lists normally poll every three seconds and patient records every 12 seconds.
+
+The baseline placed Recharts and the lead interface inside the staff modules chunk, approximately 421 kB raw and 120 kB gzip. The audit moved the lead/chart import behind a lazy route. The final staff modules chunk is 8.05 kB raw and 2.98 kB gzip. The leads route loads a separate 413.43 kB raw and 118.37 kB gzip chunk. The entry JavaScript is 287.47 kB raw and 90.73 kB gzip, and Tailwind CSS is 15.63 kB raw and 4.04 kB gzip. No Lighthouse score or production memory, query latency under load, or scalability result was established. Lead lists paginate on the server; the non-lead staff lists still receive existing unpaginated API results.

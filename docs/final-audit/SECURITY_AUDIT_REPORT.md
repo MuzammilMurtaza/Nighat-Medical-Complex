@@ -1,0 +1,7 @@
+# Security audit
+
+The backend's original production dependency scan reported six affected packages, including three critical entries. Applying compatible patches reduced the count; upgrading Mongoose to 9.13.4 addressed the remaining critical driver advisories, and the qs override addressed the remaining moderate entries. The repeated production npm audit returned zero findings for both the frontend and backend lockfiles. This does not cover OS or infrastructure advisories.
+
+The audit also added persisted staff credential revocation, staff role boundaries, password-length protection matching bcrypt byte limits, lead update allowlisting and operational log redaction. MongoDB fixtures confirmed login, denial of privileged staff actions, logout invalidation, password reset, activation and deactivation. The API fixtures confirmed protected downloads, private appointment access and signed webhook handling. No production credentials or patient identifiers were included in the audit.
+
+Patient grants and chat use independently signed HttpOnly cookies. Patient logout clears its browser cookie; a previously copied grant remains valid until expiry or appointment-key rotation. Staff logout revokes all tokens for that staff identity. Medical report validation restricts file signatures and access but does not scan for malware. TLS/proxy configuration, physical storage controls, real backup restoration and application-wide manual security testing remain outstanding. No regulatory certification is asserted.

@@ -1,5 +1,4 @@
 const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs');
 const Admin = require('../models/Admin');
 const { successResponse, errorResponse } = require('../utils/response');
 
@@ -8,47 +7,18 @@ const adminLogin = async (req, res, next) => {
         const { username, password, email } = req.body;
         const loginQuery = username || email || '';
 
-        const defaultAdminUser = 'admin@mza-clinic.com';
-        const defaultAdminPass = 'Admin@123456';
+        if (!process.env.JWT_SECRET) return errorResponse(res, 503, 'Staff authentication is unavailable.');
+        const identifier = loginQuery.trim().toLowerCase();
+        const adminUser = await Admin.findOne({ $or: [{username:identifier},{email:identifier}] });
 
-        let adminUser = null;
-        try {
-            adminUser = await Admin.findOne({
-                $or: [
-                    { username: loginQuery.toLowerCase() },
-                    { email: loginQuery.toLowerCase() }
-                ]
-            });
-        } catch (e) {
-            // DB fallback check
-        }
-
-        let isMatch = false;
-
-        if (adminUser) {
-            isMatch = await adminUser.comparePassword(password);
-        } else if (
-            (loginQuery.toLowerCase() === defaultAdminUser.toLowerCase() || loginQuery.toLowerCase() === 'admin') &&
-            password === defaultAdminPass
-        ) {
-            isMatch = true;
-            adminUser = {
-                _id: 'default_admin_id',
-                username: 'admin',
-                email: defaultAdminUser,
-                name: 'Nighat Medical Complex Admin',
-                role: 'admin'
-            };
-        }
-
-        if (!isMatch) {
-            return errorResponse(res, 401, 'Invalid username/email or password credentials.');
+        if (!adminUser || adminUser.active === false || !['admin','doctor','staff'].includes(adminUser.role) || !await adminUser.comparePassword(password)) {
+            return errorResponse(res,401,'Invalid username/email or password credentials.');
         }
 
         const token = jwt.sign(
-            { id: adminUser._id, username: adminUser.username, role: adminUser.role },
-            process.env.JWT_SECRET || 'mza_clinic_super_secret_jwt_key_2026_safe_medical',
-            { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+            { id: adminUser._id, username: adminUser.username, role: adminUser.role, version: adminUser.sessionVersion ?? 0 },
+            process.env.JWT_SECRET,
+            { audience: 'nmc-admin', expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
         );
 
         // Development & production safe auth cookie
@@ -56,13 +26,15 @@ const adminLogin = async (req, res, next) => {
             res.cookie('adminToken', token, {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === 'production',
-                sameSite: 'lax',
+                sameSite: 'strict',
+                path: '/api',
                 maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
             });
         } catch (e) {}
 
+        res.set('Cache-Control','no-store');
         return successResponse(res, 200, 'Admin login successful', {
-            token,
+            ...(req.get('X-NMC-Admin') === '1' ? {} : { token }),
             admin: {
                 id: adminUser._id,
                 username: adminUser.username,
@@ -79,13 +51,7 @@ const adminLogin = async (req, res, next) => {
 const getMe = async (req, res, next) => {
     try {
         return successResponse(res, 200, 'Current admin details', {
-            admin: req.admin || {
-                id: 'default_admin_id',
-                username: 'admin',
-                email: 'admin@mza-clinic.com',
-                name: 'Nighat Medical Complex Admin',
-                role: 'admin'
-            }
+            admin: req.admin
         });
     } catch (error) {
         next(error);
@@ -94,8 +60,9 @@ const getMe = async (req, res, next) => {
 
 const adminLogout = async (req, res, next) => {
     try {
+        await Admin.updateOne({ _id:req.admin._id }, { $inc:{ sessionVersion:1 } });
         try {
-            res.clearCookie('adminToken');
+            res.clearCookie('adminToken', { path:'/api', sameSite:'strict', secure:process.env.NODE_ENV === 'production', httpOnly:true });
         } catch (e) {}
         return successResponse(res, 200, 'Logged out successfully');
     } catch (error) {

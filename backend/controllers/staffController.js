@@ -1,3 +1,4 @@
+const patientAccess = require('../middleware/patientAccess');
 const { processConversationMessage } = require('../services/conversationEngine');
 const mongoose = require('mongoose');
 const StaffMessage = require('../models/StaffMessage');
@@ -83,12 +84,14 @@ const normalizeConversationMessages = (conversation) => {
 const handlePatientMessage = async (req, res, next) => {
     try {
         const { sessionId, patientName, phone, message, language, clientMessageId, payload, workflowAction } = req.body;
-        if (!message || !message.trim()) {
+        const invalidText = [patientName, phone, payload, workflowAction, language, clientMessageId]
+            .some(value => value != null && (typeof value !== 'string' || value.length > 4000));
+        if (invalidText || typeof message !== 'string' || message.length > 4000 || !message.trim()) {
             return errorResponse(res, 400, 'Message content is required.');
         }
 
         if (sessionId && (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]{8,160}$/.test(sessionId))) return errorResponse(res,400,'Invalid chat session.');
-        const sid = sessionId || 'session_' + require('node:crypto').randomUUID();
+        const sid = req.patientChatId || sessionId || 'session_' + require('node:crypto').randomUUID();
         const pName = (patientName || 'Patient').trim();
         const pPhone = (phone || '').trim();
         const cleanMsg = message.trim();
@@ -147,10 +150,20 @@ const handlePatientMessage = async (req, res, next) => {
         normalizeConversationMessages(conversation);
 
         // Idempotency check
+        const key = req.get('X-NMC-Booking-Key');
         const alreadyExists = Array.isArray(conversation.messages) && conversation.messages.some(m => m.messageId === msgId);
         if (alreadyExists) {
+            let newAppointment;
+            if (patientAccess.validKey(key) && conversation.workflowData?.appointmentId) {
+                const booked = await Appointment.findOne({ appointmentId: conversation.workflowData.appointmentId }).select('+accessHash');
+                if (patientAccess.matches(booked?.accessHash,key)) {
+                    newAppointment = booked.appointmentId;
+                    patientAccess.grant(req,res,newAppointment,key);
+                }
+            }
             const maxSeq = conversation.messages.reduce((max, m) => Math.max(max, m.sequence || 0), 0);
             return successResponse(res, 200, 'Message already processed', {
+                newAppointment,
                 mode: conversation.mode,
                 activeWorkflow: conversation.activeWorkflow,
                 workflowStep: conversation.workflowStep,
@@ -213,7 +226,13 @@ const handlePatientMessage = async (req, res, next) => {
         // =========================================================================
         // UNIFIED SHARED CONVERSATION ENGINE DELEGATION
         // =========================================================================
+        let newAppointment;
         const engineResult = await processConversationMessage({
+            patientAccess: {
+                grants: patientAccess.grants(req),
+                key: req.patientChatId && process.env.JWT_SECRET && req.get('X-NMC-Patient') === '1' && patientAccess.validKey(key) ? key : null,
+                onBooked: id => { newAppointment = id; }
+            },
             sessionId: sid,
             channel: 'website',
             messageText: cleanMsg,
@@ -225,7 +244,10 @@ const handlePatientMessage = async (req, res, next) => {
             existingSessionDoc: conversation
         });
 
+        if (newAppointment) patientAccess.grant(req, res, newAppointment, key);
+        res.set('Cache-Control', 'no-store');
         return successResponse(res, 200, 'AI response generated', {
+            newAppointment,
             mode: conversation.mode || 'AI',
             activeWorkflow: conversation.activeWorkflow,
             workflowStep: conversation.workflowStep,
@@ -249,7 +271,8 @@ const handlePatientMessage = async (req, res, next) => {
 // GET /api/staff/chat/sync & GET /api/staff/chat/messages (Strictly Read-Only Cursor & History Polling)
 const syncPatientChat = async (req, res, next) => {
     try {
-        const { sessionId, phone, afterSequence, afterMessageId } = req.query;
+        const { afterSequence, afterMessageId } = req.query;
+        const sessionId = req.patientChatId;
         if (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]{8,160}$/.test(sessionId)) {
             return errorResponse(res,400,'A valid private chat session is required. Phone-only recovery is not authorized.');
         }
@@ -327,7 +350,7 @@ const requestHandover = async (req, res, next) => {
         }
 
         if (sessionId && (typeof sessionId !== 'string' || !/^[a-zA-Z0-9_-]{8,160}$/.test(sessionId))) return errorResponse(res,400,'Invalid chat session.');
-        const sid = sessionId || 'session_' + require('node:crypto').randomUUID();
+        const sid = req.patientChatId || sessionId || 'session_' + require('node:crypto').randomUUID();
         const pName = patientName.trim();
         const pPhone = phone.trim();
         const pMsg = message.trim();
@@ -641,7 +664,7 @@ const updateStaffMessageStatus = async (req, res, next) => {
 
         if (isDBConnected()) {
             try {
-                updated = await StaffMessage.findByIdAndUpdate(id, { status, updatedAt: new Date() }, { new: true });
+                updated = await StaffMessage.findByIdAndUpdate(id, { status, updatedAt: new Date() }, { returnDocument:'after' });
             } catch (e) {
                 updated = null;
             }
@@ -725,7 +748,7 @@ const updateEmergencyAlertStatus = async (req, res, next) => {
 
         if (isDBConnected()) {
             try {
-                updated = await EmergencyAlert.findByIdAndUpdate(id, { status }, { new: true });
+                updated = await EmergencyAlert.findByIdAndUpdate(id, { status }, { returnDocument:'after' });
             } catch (e) {
                 updated = null;
             }

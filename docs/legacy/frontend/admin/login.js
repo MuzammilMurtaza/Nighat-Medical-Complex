@@ -6,11 +6,9 @@
 const API_BASE = "/api";
 
 document.addEventListener("DOMContentLoaded", () => {
-    // Redirect if already logged in
-    const existingToken = localStorage.getItem("mza_admin_token");
-    if (existingToken) {
-        verifyExistingToken(existingToken);
-    }
+    localStorage.removeItem("mza_admin_token");
+    localStorage.removeItem("mza_admin_user");
+    verifyExistingToken();
 
     setupPasswordToggle();
     setupLoginForm();
@@ -19,11 +17,11 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 // Verify existing token validity
-async function verifyExistingToken(token) {
+async function verifyExistingToken() {
     try {
 
         const res = await fetch(`${API_BASE}/auth/me`, {
-            headers: { "Authorization": `Bearer ${token}` }
+            headers: { "X-NMC-Admin": "1" }
 
         });
         const json = await res.json();
@@ -79,19 +77,14 @@ function setupLoginForm() {
         try {
             const response = await fetch(`${API_BASE}/auth/login`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "X-NMC-Admin": "1" },
                 credentials: "include",
                 body: JSON.stringify({ username, password })
             });
 
             const data = await response.json();
 
-            if (data.success && data.data?.token) {
-                // Store auth token safely
-                localStorage.setItem("mza_admin_token", data.data.token);
-                if (data.data.user) {
-                    localStorage.setItem("mza_admin_user", JSON.stringify(data.data.user));
-                }
+            if (data.success) {
 
                 // Redirect immediately to admin dashboard (zero delay)
                 window.location.replace("admin.html");

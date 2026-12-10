@@ -24,6 +24,8 @@ const adminSchema = new mongoose.Schema({
         type: String,
         default: 'Nighat Medical Complex Admin'
     },
+    active: { type: Boolean, default: true },
+    sessionVersion: { type: Number, default: 0 },
     role: {
         type: String,
         default: 'admin'

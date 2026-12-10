@@ -25,7 +25,7 @@ const validateBookingInput = (req, res, next) => {
 const validateAdminLogin = (req, res, next) => {
     const { username, password } = req.body;
 
-    if (!username || !password) {
+    if (typeof username !== 'string' || !username.trim() || username.length > 254 || typeof password !== 'string' || !password || Buffer.byteLength(password) > 72) {
         return errorResponse(res, 400, 'Username/Email and Password are required.');
     }
 

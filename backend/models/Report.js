@@ -15,6 +15,7 @@ const reportSchema = new mongoose.Schema({
         required: true,
         trim: true
     },
+    ownerAppointment: { type: mongoose.Schema.Types.ObjectId, ref: 'Appointment', index: true },
     appointmentId: {
         type: String,
         default: ''

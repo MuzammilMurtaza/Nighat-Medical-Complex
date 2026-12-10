@@ -1567,3 +1567,14 @@ input, select, textarea {
 }
 /* Shared Nighat Medical Complex brand tokens. */
 :root{--sidebar-bg:#102a43;--sidebar-active-accent:#10b9a6;--primary:#087f8c;--primary-hover:#066b76;--primary-light:#e8f6f3;--bg-page:#f6f9fc;--text-heading:#15263d;--text-muted:#68788c}
+
+.operations-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:16px; margin-bottom:18px; }
+.operations-panel { padding:18px; min-width:0; }
+.operations-panel label { display:grid; gap:4px; margin:8px 0; }
+.operations-panel article { padding:10px 0; border-bottom:1px solid #e0e5eb; }
+.operations-panel article button { margin:4px 5px 0 0; }
+.operations-panel h2 { font-size:1.12rem; }
+@media(max-width:900px) { .operations-grid { grid-template-columns:minmax(0,1fr); } }
+
+.operations-week { display:flex; flex-wrap:wrap; gap:4px; }
+.operations-week button[aria-pressed=true] { background:#0e8293; color:white; }

@@ -11,9 +11,11 @@ const { successResponse } = require('../utils/response');
 const { memoryAppointments } = require('./appointmentController');
 const { memoryReports } = require('./reportController');
 
+const { clinicNow, generateSlotsForDate } = require('../utils/slotGenerator');
+const SpecialSchedule = require('../models/SpecialSchedule');
 const getDashboardStats = async (req, res, next) => {
     try {
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = clinicNow().date;
 
         let todayAppointments = 0;
         let confirmed = 0;
@@ -66,16 +68,19 @@ const getDashboardStats = async (req, res, next) => {
             pendingReportsReview = memoryReports.filter(r => r.status === 'new').length;
         }
 
-        const totalDailyCapacity = 16;
-        const availableSlotsToday = Math.max(0, totalDailyCapacity - todayAppointments);
+        const availability = dbConnected ? await generateSlotsForDate({
+            dateStr: todayStr, AppointmentModel: Appointment, OffDayModel: OffDay,
+            BlockedSlotModel: BlockedSlot, SpecialScheduleModel: SpecialSchedule
+        }) : null;
+        const availableSlotsToday = availability ? availability.slots.length : null;
 
         const integrations = {
-            database: dbConnected ? "CONNECTED" : "DEVELOPMENT MODE",
-            whatsapp: "CONFIGURED",
+            database: dbConnected ? "CONNECTED" : "UNAVAILABLE",
+            whatsapp: process.env.WHATSAPP_DELIVERY_ENABLED === 'true' && process.env.META_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID ? "CONFIGURED" : "DISABLED",
             appointmentApi: "ACTIVE",
-            reminderSystem: "SIMULATION",
+            reminderSystem: "LOCAL SCHEDULER",
             fileStorage: "CONNECTED",
-            aiAssistant: "ACTIVE",
+            aiAssistant: require('../services/ai/provider').status().configured ? "EXTERNAL CONFIGURED" : "LOCAL ASSISTANT",
             adsLeadAutomation: "ACTIVE"
         };
 

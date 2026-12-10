@@ -6,6 +6,7 @@ const appointmentSchema = new mongoose.Schema({
         required: true,
         unique: true
     },
+    accessHash: { type: String, select: false },
     tokenNumber: {
         type: String,
         required: true

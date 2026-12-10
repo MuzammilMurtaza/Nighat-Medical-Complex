@@ -43,7 +43,7 @@ const runFollowUpCheck = async () => {
                     await lead.save();
                     sentCount++;
                 } catch (e) {
-                    console.error(`[Follow-Up] Failed to send AI follow-up for lead ${lead.leadId}:`, e.message);
+                    console.error('[Follow-Up] Failed to send AI follow-up:', e.name);
                 }
             }
             // Case 2: Manual Mode -> Create Staff Reminder Only
@@ -70,7 +70,7 @@ const runFollowUpCheck = async () => {
 
         return { checked: dueLeads.length, sent: sentCount };
     } catch (error) {
-        console.error('[Follow-Up Service] Error in runFollowUpCheck:', error.message);
+        console.error('[Follow-Up Service] Error in runFollowUpCheck:', error.name);
         return { checked: 0, sent: 0, error: error.message };
     }
 };
@@ -79,12 +79,15 @@ const runFollowUpCheck = async () => {
  * Initializes recurring background check every 60 seconds
  */
 const initFollowUpScheduler = () => {
-    // Run initial check after 10 seconds, then every 60 seconds
-    setTimeout(() => {
+    let interval;
+    const initial = setTimeout(() => {
         runFollowUpCheck();
-        setInterval(runFollowUpCheck, 60000);
-    }, 10000);
-    console.log('[Follow-Up Service] Automated Follow-Up scheduler initialized (interval: 60s)');
+        interval = setInterval(runFollowUpCheck,60000);
+    },10000);
+    return () => {
+        clearTimeout(initial);
+        clearInterval(interval);
+    };
 };
 
 module.exports = {

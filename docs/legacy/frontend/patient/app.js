@@ -43,21 +43,6 @@ const state = {
 
     currentStep: null,
 
-    sessionId: (() => {
-        const createSessionId = () => "sess_" + (crypto.randomUUID ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, "0")).join(""));
-        try {
-            let sid = localStorage.getItem("mza_patient_session_id");
-            if (!sid) {
-                sid = createSessionId();
-                localStorage.setItem("mza_patient_session_id", sid);
-            }
-            return sid;
-        } catch (error) {
-            console.error("Patient chat session storage is unavailable:", error);
-            return createSessionId();
-        }
-    })(),
-
     conversationMode: "AI",
 
     renderedMessageKeys: renderedMessageIds,
@@ -397,6 +382,11 @@ function getMessagesFeed() {
         return null;
     }
     return feed;
+}
+
+function escapeChatHtml(value) {
+    return String(value ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+        .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 function formatWAText(rawText) {
@@ -1212,17 +1202,17 @@ function showBookingReview() {
 
                     <p>
                         <strong>Patient:</strong>
-                        ${state.booking.patientName}
+                        ${escapeChatHtml(state.booking.patientName)}
                     </p>
 
                     <p>
                         <strong>Phone Number:</strong>
-                        ${state.booking.phone}
+                        ${escapeChatHtml(state.booking.phone)}
                     </p>
 
                     <p>
                         <strong>Appointment Type:</strong>
-                        ${state.booking.appointmentType}
+                        ${escapeChatHtml(state.booking.appointmentType)}
                     </p>
 
                     <p>
@@ -1239,7 +1229,7 @@ function showBookingReview() {
 
                     <p>
                         <strong>Time:</strong>
-                        ${state.booking.time}
+                        ${escapeChatHtml(state.booking.time)}
                     </p>
 
                 </div>
@@ -1308,10 +1298,11 @@ async function confirmAppointment(btnEvent) {
     }
 
     try {
-        const response = await fetch("/api/appointments", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
+        const key = window.nmcChatBookingKey ||= window.nmcPortal.newKey();
+        const data = await window.nmcPortal.request('/bookings',{
+            method: 'POST',
+            body: {
+                accessKey: key,
                 patientName: state.booking.patientName,
                 phone: state.booking.phone,
                 appointmentType: state.booking.appointmentType,
@@ -1319,23 +1310,13 @@ async function confirmAppointment(btnEvent) {
                 city: CONFIG.clinic.city,
                 date: state.booking.date,
                 time: state.booking.time
-            })
-        });
-
-        const json = await response.json();
-
-        if (json.success && json.data) {
-            state.booking.token = json.data.tokenNumber;
-            state.booking.appointmentId = json.data.appointmentId;
-        } else {
-            if (btn) {
-                btn.disabled = false;
-                btn.textContent = "✅ Confirm Appointment";
             }
-            showToast(json.message || "Selected appointment slot is no longer available. Please choose another time.");
-            showAppointmentTimes();
-            return;
-        }
+        });
+        window.nmcChatBookingKey = null;
+        window.nmcPortal.saveKey(data.appointmentId,key);
+        window.dispatchEvent(new Event('nmc-slot-change'));
+        state.booking.token = data.tokenNumber;
+        state.booking.appointmentId = data.appointmentId;
     } catch (e) {
         if (btn) {
             btn.disabled = false;
@@ -1356,14 +1337,14 @@ async function confirmAppointment(btnEvent) {
                 Your appointment with the selected care provider has been confirmed successfully.
             </p>
             <br>
-            <p><strong>Patient:</strong> ${state.booking.patientName}</p>
-            <p><strong>Phone Number:</strong> ${state.booking.phone}</p>
-            <p><strong>Appointment Type:</strong> ${state.booking.appointmentType}</p>
-            <p><strong>Clinic:</strong> ${state.booking.clinic || "Nighat Medical Complex"}</p>
+            <p><strong>Patient:</strong> ${escapeChatHtml(state.booking.patientName)}</p>
+            <p><strong>Phone Number:</strong> ${escapeChatHtml(state.booking.phone)}</p>
+            <p><strong>Appointment Type:</strong> ${escapeChatHtml(state.booking.appointmentType)}</p>
+            <p><strong>Clinic:</strong> ${escapeChatHtml(state.booking.clinic || "Nighat Medical Complex")}</p>
             <p><strong>Date:</strong> ${formatDate(state.booking.date)}</p>
-            <p><strong>Time:</strong> ${state.booking.time}</p>
-            <p><strong>Token Number:</strong> ${state.booking.token}</p>
-            <p><strong>Appointment ID:</strong> ${state.booking.appointmentId}</p>
+            <p><strong>Time:</strong> ${escapeChatHtml(state.booking.time)}</p>
+            <p><strong>Token Number:</strong> ${escapeChatHtml(state.booking.token)}</p>
+            <p><strong>Appointment ID:</strong> ${escapeChatHtml(state.booking.appointmentId)}</p>
         `
     );
 
@@ -1376,46 +1357,6 @@ async function confirmAppointment(btnEvent) {
     card.appendChild(mainMenuButton);
 
     showToast("Appointment Confirmed & Saved Successfully!");
-}
-
-
-/* =========================================================
-   32. GENERATE TOKEN
-========================================================= */
-
-function generateTokenNumber() {
-
-    const number =
-        Math.floor(
-            Math.random() * 999
-        ) + 1;
-
-
-    return String(number)
-        .padStart(3, "0");
-
-}
-
-
-/* =========================================================
-   33. GENERATE APPOINTMENT ID
-========================================================= */
-
-function generateAppointmentId() {
-
-    const year =
-        new Date().getFullYear();
-
-
-    const random =
-        Math.floor(
-            1000 +
-            Math.random() * 9000
-        );
-
-
-    return `MZA-${year}-${random}`;
-
 }
 
 
@@ -1437,27 +1378,27 @@ function viewCurrentAppointment() {
 
                 <p>
                     <strong>Token:</strong>
-                    ${state.booking.token}
+                    ${escapeChatHtml(state.booking.token)}
                 </p>
 
                 <p>
                     <strong>Appointment ID:</strong>
-                    ${state.booking.appointmentId}
+                    ${escapeChatHtml(state.booking.appointmentId)}
                 </p>
 
                 <p>
                     <strong>Patient:</strong>
-                    ${state.booking.patientName}
+                    ${escapeChatHtml(state.booking.patientName)}
                 </p>
 
                 <p>
                     <strong>Phone:</strong>
-                    ${state.booking.phone}
+                    ${escapeChatHtml(state.booking.phone)}
                 </p>
 
                 <p>
                     <strong>Type:</strong>
-                    ${state.booking.appointmentType}
+                    ${escapeChatHtml(state.booking.appointmentType)}
                 </p>
 
                 <p>
@@ -1469,7 +1410,7 @@ function viewCurrentAppointment() {
 
                 <p>
                     <strong>Time:</strong>
-                    ${state.booking.time}
+                    ${escapeChatHtml(state.booking.time)}
                 </p>
 
             `
@@ -1773,13 +1714,13 @@ function renderAppointmentFoundCard(appt) {
         "✅ Appointment Found",
         `
             <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:12px; font-size:13px; line-height:1.7;">
-                <p><strong>Patient Name:</strong> ${appt.patientName}</p>
-                <p><strong>Appointment ID:</strong> <code>${appt.appointmentId}</code></p>
-                <p><strong>Token Number:</strong> <strong>#${appt.tokenNumber}</strong></p>
+                <p><strong>Patient Name:</strong> ${escapeChatHtml(appt.patientName)}</p>
+                <p><strong>Appointment ID:</strong> <code>${escapeChatHtml(appt.appointmentId)}</code></p>
+                <p><strong>Token Number:</strong> <strong>#${escapeChatHtml(appt.tokenNumber)}</strong></p>
                 <p><strong>Doctor:</strong> the selected care provider</p>
-                <p><strong>Appointment Date:</strong> ${appt.date}</p>
-                <p><strong>Appointment Time:</strong> ${appt.time}</p>
-                <p><strong>Appointment Type:</strong> ${appt.appointmentType || "In-Person Appointment"}</p>
+                <p><strong>Appointment Date:</strong> ${escapeChatHtml(appt.date)}</p>
+                <p><strong>Appointment Time:</strong> ${escapeChatHtml(appt.time)}</p>
+                <p><strong>Appointment Type:</strong> ${escapeChatHtml(appt.appointmentType || "In-Person Appointment")}</p>
                 <p><strong>Appointment Status:</strong> <span class="status-badge ${statusClass}">${statusUpper}</span></p>
             </div>
             <p style="font-weight:600; margin-bottom:8px; font-size:13px; color:#334155;">What would you like to do?</p>
@@ -1836,7 +1777,7 @@ function showCancelConfirmation(appt) {
             "ℹ️ Appointment Already Cancelled",
             `
                 <p style="color:#475569; font-size:13px; line-height:1.6; margin-bottom:12px;">
-                    This appointment (ID: <strong>${appt.appointmentId}</strong>, Token #${appt.tokenNumber}) is already cancelled.
+                    This appointment (ID: <strong>${escapeChatHtml(appt.appointmentId)}</strong>, Token #${escapeChatHtml(appt.tokenNumber)}) is already cancelled.
                 </p>
             `
         );
@@ -1855,10 +1796,10 @@ function showCancelConfirmation(appt) {
                 Are you sure you want to cancel this appointment?
             </p>
             <div style="background:#fff1f2; border:1px solid #fecdd3; border-radius:10px; padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px;">
-                <p><strong>Patient:</strong> ${appt.patientName}</p>
-                <p><strong>Appointment ID:</strong> ${appt.appointmentId}</p>
-                <p><strong>Token Number:</strong> #${appt.tokenNumber}</p>
-                <p><strong>Date & Time:</strong> ${appt.date} at ${appt.time}</p>
+                <p><strong>Patient:</strong> ${escapeChatHtml(appt.patientName)}</p>
+                <p><strong>Appointment ID:</strong> ${escapeChatHtml(appt.appointmentId)}</p>
+                <p><strong>Token Number:</strong> #${escapeChatHtml(appt.tokenNumber)}</p>
+                <p><strong>Date & Time:</strong> ${escapeChatHtml(appt.date)} at ${escapeChatHtml(appt.time)}</p>
             </div>
         `
     );
@@ -1881,16 +1822,22 @@ function showCancelConfirmation(appt) {
     scrollChatToBottom();
 }
 
+async function updateVerifiedBooking(id, body) {
+    try {
+        const data = await window.nmcPortal.request('/bookings/' + encodeURIComponent(id),{method:'PATCH',body});
+        window.nmcPortal.refresh();
+        window.dispatchEvent(new Event('nmc-slot-change'));
+        return { success:true,data };
+    } catch (error) {
+        return { success:false,message:error.message };
+    }
+}
+
 async function executeAppointmentCancellation(appt) {
     showToast("Cancelling appointment...");
     try {
         const targetId = appt.appointmentId || appt._id;
-        const res = await fetch(`/api/appointments/${targetId}/cancel`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ reason: "Patient Request" })
-        });
-        const json = await res.json();
+        const json = await updateVerifiedBooking(targetId,{ action:'cancel' });
 
         if (json.success) {
             appt.status = "cancelled";
@@ -1905,10 +1852,10 @@ async function executeAppointmentCancellation(appt) {
                         ❌ Your appointment has been cancelled successfully.
                     </p>
                     <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px;">
-                        <p><strong>Appointment ID:</strong> ${appt.appointmentId}</p>
-                        <p><strong>Token Number:</strong> #${appt.tokenNumber}</p>
-                        <p><strong>Date:</strong> ${appt.date}</p>
-                        <p><strong>Time:</strong> ${appt.time}</p>
+                        <p><strong>Appointment ID:</strong> ${escapeChatHtml(appt.appointmentId)}</p>
+                        <p><strong>Token Number:</strong> #${escapeChatHtml(appt.tokenNumber)}</p>
+                        <p><strong>Date:</strong> ${escapeChatHtml(appt.date)}</p>
+                        <p><strong>Time:</strong> ${escapeChatHtml(appt.time)}</p>
                     </div>
                     <p style="font-size:12px; color:#64748b; margin-bottom:12px;">The appointment slot has been released back to clinic availability.</p>
                 `
@@ -1948,12 +1895,12 @@ function showConfirmBookingStep(appt) {
                     ✅ Your appointment is already confirmed.
                 </p>
                 <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px;">
-                    <p><strong>Patient:</strong> ${appt.patientName}</p>
+                    <p><strong>Patient:</strong> ${escapeChatHtml(appt.patientName)}</p>
                     <p><strong>Doctor:</strong> the selected care provider</p>
-                    <p><strong>Date:</strong> ${appt.date}</p>
-                    <p><strong>Time:</strong> ${appt.time}</p>
-                    <p><strong>Token Number:</strong> #${appt.tokenNumber}</p>
-                    <p><strong>Appointment ID:</strong> ${appt.appointmentId}</p>
+                    <p><strong>Date:</strong> ${escapeChatHtml(appt.date)}</p>
+                    <p><strong>Time:</strong> ${escapeChatHtml(appt.time)}</p>
+                    <p><strong>Token Number:</strong> #${escapeChatHtml(appt.tokenNumber)}</p>
+                    <p><strong>Appointment ID:</strong> ${escapeChatHtml(appt.appointmentId)}</p>
                 </div>
             `
         );
@@ -1971,12 +1918,12 @@ function showConfirmBookingStep(appt) {
         `
             <p style="font-weight:600; margin-bottom:10px; font-size:13px;">Appointment Details:</p>
             <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px;">
-                <p><strong>Patient:</strong> ${appt.patientName}</p>
+                <p><strong>Patient:</strong> ${escapeChatHtml(appt.patientName)}</p>
                 <p><strong>Doctor:</strong> the selected care provider</p>
-                <p><strong>Date:</strong> ${appt.date}</p>
-                <p><strong>Time:</strong> ${appt.time}</p>
-                <p><strong>Token Number:</strong> #${appt.tokenNumber}</p>
-                <p><strong>Appointment ID:</strong> ${appt.appointmentId}</p>
+                <p><strong>Date:</strong> ${escapeChatHtml(appt.date)}</p>
+                <p><strong>Time:</strong> ${escapeChatHtml(appt.time)}</p>
+                <p><strong>Token Number:</strong> #${escapeChatHtml(appt.tokenNumber)}</p>
+                <p><strong>Appointment ID:</strong> ${escapeChatHtml(appt.appointmentId)}</p>
             </div>
             <p style="font-weight:600; color:#0f766e; font-size:13px; margin-bottom:12px;">Do you want to confirm this appointment?</p>
         `
@@ -2004,11 +1951,7 @@ async function executeAppointmentConfirmation(appt) {
     showToast("Confirming appointment...");
     try {
         const targetId = appt.appointmentId || appt._id;
-        const res = await fetch(`/api/appointments/${targetId}/confirm`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" }
-        });
-        const json = await res.json();
+        const json = await updateVerifiedBooking(targetId,{ action:'confirm' });
 
         if (json.success) {
             appt.status = "confirmed";
@@ -2023,12 +1966,12 @@ async function executeAppointmentConfirmation(appt) {
                         ✅ Your appointment has been confirmed successfully.
                     </p>
                     <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:10px; padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px;">
-                        <p><strong>Patient:</strong> ${appt.patientName}</p>
+                        <p><strong>Patient:</strong> ${escapeChatHtml(appt.patientName)}</p>
                         <p><strong>Doctor:</strong> the selected care provider</p>
-                        <p><strong>Date:</strong> ${appt.date}</p>
-                        <p><strong>Time:</strong> ${appt.time}</p>
-                        <p><strong>Token Number:</strong> #${appt.tokenNumber}</p>
-                        <p><strong>Appointment ID:</strong> ${appt.appointmentId}</p>
+                        <p><strong>Date:</strong> ${escapeChatHtml(appt.date)}</p>
+                        <p><strong>Time:</strong> ${escapeChatHtml(appt.time)}</p>
+                        <p><strong>Token Number:</strong> #${escapeChatHtml(appt.tokenNumber)}</p>
+                        <p><strong>Appointment ID:</strong> ${escapeChatHtml(appt.appointmentId)}</p>
                     </div>
                 `
             );
@@ -2060,10 +2003,10 @@ function showRescheduleStep1(appt) {
         "🔄 Reschedule Appointment",
         `
             <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px; margin-bottom:12px; font-size:13px; line-height:1.7;">
-                <p><strong>Appointment ID:</strong> <code>${appt.appointmentId}</code></p>
-                <p><strong>Token Number:</strong> <strong>#${appt.tokenNumber}</strong></p>
-                <p><strong>Current Date:</strong> ${appt.date}</p>
-                <p><strong>Current Time:</strong> ${appt.time}</p>
+                <p><strong>Appointment ID:</strong> <code>${escapeChatHtml(appt.appointmentId)}</code></p>
+                <p><strong>Token Number:</strong> <strong>#${escapeChatHtml(appt.tokenNumber)}</strong></p>
+                <p><strong>Current Date:</strong> ${escapeChatHtml(appt.date)}</p>
+                <p><strong>Current Time:</strong> ${escapeChatHtml(appt.time)}</p>
             </div>
             <p style="font-weight:600; color:#1e293b; margin-bottom:8px; font-size:13px;">
                 Please select your new preferred appointment date:
@@ -2185,9 +2128,9 @@ function showRescheduleConfirmation(appt, newDate, newTime, dateLabel) {
                 Do you want to reschedule your appointment to:
             </p>
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px;">
-                <p><strong>Appointment ID:</strong> ${appt.appointmentId}</p>
-                <p><strong>Token Number:</strong> #${appt.tokenNumber}</p>
-                <p><strong>Patient Name:</strong> ${appt.patientName}</p>
+                <p><strong>Appointment ID:</strong> ${escapeChatHtml(appt.appointmentId)}</p>
+                <p><strong>Token Number:</strong> #${escapeChatHtml(appt.tokenNumber)}</p>
+                <p><strong>Patient Name:</strong> ${escapeChatHtml(appt.patientName)}</p>
                 <p><strong>New Date:</strong> ${newDate} ${dateLabel ? `(${dateLabel})` : ''}</p>
                 <p><strong>New Time:</strong> ${newTime}</p>
             </div>
@@ -2216,15 +2159,7 @@ async function executeReschedule(appt, newDate, newTime, dateLabel) {
     showToast("Rescheduling appointment...");
     try {
         const targetId = appt.appointmentId || appt._id;
-        const res = await fetch(`/api/appointments/${targetId}/reschedule`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                date: newDate,
-                time: newTime
-            })
-        });
-        const json = await res.json();
+        const json = await updateVerifiedBooking(targetId,{ action:'reschedule',date:newDate,time:newTime });
 
         if (json.success) {
             appt.date = newDate;
@@ -2245,8 +2180,8 @@ async function executeReschedule(appt, newDate, newTime, dateLabel) {
                         ✅ Your appointment has been rescheduled successfully.
                     </p>
                     <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:10px; padding:12px; font-size:13px; line-height:1.7; margin-bottom:12px;">
-                        <p><strong>Appointment ID:</strong> ${appt.appointmentId}</p>
-                        <p><strong>Token Number:</strong> #${appt.tokenNumber}</p>
+                        <p><strong>Appointment ID:</strong> ${escapeChatHtml(appt.appointmentId)}</p>
+                        <p><strong>Token Number:</strong> #${escapeChatHtml(appt.tokenNumber)}</p>
                         <p><strong>New Date:</strong> ${newDate}</p>
                         <p><strong>New Time:</strong> ${newTime}</p>
                     </div>
@@ -2555,7 +2490,10 @@ async function uploadSelectedReportFile(file) {
     formData.append("reportFile", file);
 
     try {
-        const response = await fetch("/api/reports", {
+        const appointment = await window.nmcPortal.request('/records').then(data => data.appointments.find(item => item.appointmentId === formData.get("appointmentId")));
+        if (!appointment) throw new Error('Verify the appointment in Medical Reports before uploading.');
+        const response = await fetch("/api/patient-portal/reports", {
+            headers: { 'X-NMC-Patient': '1', 'X-NMC-Appointment': appointment.appointmentId },
             method: "POST",
             body: formData
         });
@@ -2564,6 +2502,7 @@ async function uploadSelectedReportFile(file) {
             const reportInfo = json.data || json.report;
             addBotMessage("✅ Your medical report has been uploaded successfully.\n\nOur team will review your report and contact you if required.");
             showReportUploadSuccess(reportInfo);
+            window.nmcPortal.refresh();
             state.report.file = null;
             if (medicalFileInput) medicalFileInput.value = "";
             showToast("Report Uploaded & Synced with Admin Panel");
@@ -2711,9 +2650,8 @@ function requestStaffHandover() {
                 try {
                     const response = await fetch("/api/staff/handover", {
                         method: "POST",
-                        headers: { "Content-Type": "application/json" },
+                        headers: { "Content-Type": "application/json", "X-NMC-Patient": "1" },
                         body: JSON.stringify({
-                            sessionId: state.sessionId,
                             patientName: state.booking.patientName || "Patient",
                             phone: state.booking.phone || "",
                             message: "Patient requested human clinic staff assistant."
@@ -2805,11 +2743,11 @@ async function sendPatientMessageToBackend(text, payload = null, action = null, 
     }, CHAT_REQUEST_TIMEOUT_MS);
 
     try {
+        const bookingKey = window.nmcChatBookingKey ||= window.nmcPortal.newKey();
         const response = await fetch("/api/staff/chat/message", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "X-NMC-Patient": "1", "X-NMC-Booking-Key": bookingKey },
             body: JSON.stringify({
-                sessionId: state.sessionId,
                 patientName: state.booking.patientName || "Patient",
                 phone: state.booking.phone || "",
                 message: text,
@@ -2829,6 +2767,14 @@ async function sendPatientMessageToBackend(text, payload = null, action = null, 
             throw new Error(resJson.message || "The assistant returned an invalid response.");
         }
 
+        if (resJson.data.newAppointment) {
+            window.nmcChatBookingKey = null;
+            window.nmcPortal.saveKey(resJson.data.newAppointment,bookingKey);
+            window.dispatchEvent(new Event('nmc-slot-change'));
+        } else if (resJson.data.workflowStep === 'CONFIRMED' || /MANAGE|CONFIRM_CANCEL/.test(payload || '')) {
+            window.nmcPortal.refresh();
+            window.dispatchEvent(new Event('nmc-slot-change'));
+        }
         updateModeHeader(resJson.data.mode, resJson.data.manualTakenBy);
 
         const sorted = [...resJson.data.messages].sort((a, b) => (a.sequence || 0) - (b.sequence || 0));
@@ -2885,8 +2831,7 @@ async function loadInitialChatHistory() {
     if (isSyncing) return;
     isSyncing = true;
     try {
-        const phoneParam = encodeURIComponent(state.booking.phone || "");
-        const res = await fetch(`/api/staff/chat/messages?sessionId=${state.sessionId}&phone=${phoneParam}`);
+        const res = await fetch("/api/staff/chat/messages", { headers: { "X-NMC-Patient": "1" } });
         const resJson = await res.json();
         if (resJson.success && resJson.data) {
             const data = resJson.data;
@@ -2922,8 +2867,7 @@ async function pollNewMessages() {
     if (isSyncing) return;
     isSyncing = true;
     try {
-        const phoneParam = encodeURIComponent(state.booking.phone || "");
-        const res = await fetch(`/api/staff/chat/messages?sessionId=${state.sessionId}&phone=${phoneParam}&afterSequence=${lastSequence}`);
+        const res = await fetch(`/api/staff/chat/messages?afterSequence=${lastSequence}`, { headers: { "X-NMC-Patient": "1" } });
         const resJson = await res.json();
         if (resJson.success && resJson.data) {
             const data = resJson.data;

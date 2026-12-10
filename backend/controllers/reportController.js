@@ -2,82 +2,42 @@ const mongoose = require('mongoose');
 const Report = require('../models/Report');
 const path = require('path');
 const fs = require('fs');
+const { randomUUID } = require('node:crypto');
 const { successResponse, errorResponse } = require('../utils/response');
 
 let memoryReports = [];
 
-// POST /api/reports
+// Ownership is resolved before multipart parsing.
 const uploadMedicalReport = async (req, res, next) => {
+    if (!req.file) return errorResponse(res, 400, 'A PDF, JPEG or PNG file is required.');
+    let signature;
     try {
-        if (!req.file) {
-            return errorResponse(res, 400, 'Medical report file is required (PDF, JPG, JPEG, PNG).');
-        }
-
-        const { phone, appointmentId, token, reportType, description, patientName } = req.body;
-
-        const resolvedPhone = (phone && phone.trim()) || 'Chat Patient';
-        const resolvedReportType = reportType || 'Medical Report';
-
-        let resolvedPatientName = patientName;
-        if (!resolvedPatientName || resolvedPatientName === 'Patient') {
-            try {
-                const Appointment = require('../models/Appointment');
-                const matchApp = await Appointment.findOne({
-                    $or: [
-                        { phone: resolvedPhone },
-                        { tokenNumber: token ? token.trim() : '' },
-                        { appointmentId: appointmentId ? appointmentId.trim() : '' }
-                    ]
-                });
-                if (matchApp && matchApp.patientName) {
-                    resolvedPatientName = matchApp.patientName;
-                }
-            } catch (e) {}
-        }
-
-        const reportId = `REP-${Date.now().toString().slice(-6)}`;
-        const reportData = {
-            reportId,
-            patientName: resolvedPatientName || 'Patient',
-            phone: resolvedPhone,
-            appointmentId: appointmentId || '',
-            token: token || '',
-            reportType: resolvedReportType,
-            description: description || '',
-            originalFileName: req.file.originalname,
-            storedFileName: req.file.filename,
-            mimeType: req.file.mimetype,
-            fileSize: req.file.size,
-            storagePath: req.file.path,
-            status: 'new',
-            createdAt: new Date().toISOString()
-        };
-
-        let savedReport;
+        const handle = await fs.promises.open(req.file.path, 'r');
         try {
-            savedReport = await Report.create(reportData);
-        } catch (e) {
-            savedReport = { ...reportData, _id: `mem_rep_${Date.now()}` };
-            memoryReports.unshift(savedReport);
+            signature = Buffer.alloc(8);
+            await handle.read(signature, 0, signature.length, 0);
+        } finally {
+            await handle.close();
         }
-
-        return res.status(201).json({
-            success: true,
-            message: 'Report uploaded successfully',
-            data: savedReport,
-            report: {
-                reportId: savedReport.reportId,
-                fileName: savedReport.originalFileName,
-                storedFileName: savedReport.storedFileName,
-                filePath: savedReport.storagePath,
-                uploadDate: savedReport.createdAt,
-                status: savedReport.status,
-                patientName: savedReport.patientName,
-                phone: savedReport.phone,
-                reportType: savedReport.reportType
-            }
+        const valid = signature.subarray(0, 5).toString() === '%PDF-' && req.file.mimetype === 'application/pdf'
+            || signature.subarray(0, 3).toString('hex') === 'ffd8ff' && /^image\/(p)?jpeg$/.test(req.file.mimetype)
+            || signature.toString('hex') === '89504e470d0a1a0a' && req.file.mimetype === 'image/png';
+        if (!valid) {
+            await fs.promises.unlink(req.file.path);
+            return errorResponse(res, 400, 'The file contents do not match a supported report format.');
+        }
+        const appointment = req.appointment;
+        const report = await Report.create({
+            reportId: 'REP-' + randomUUID(),
+            patientName: appointment.patientName, phone: appointment.phone,
+            ownerAppointment: appointment._id, appointmentId: appointment.appointmentId, token: appointment.tokenNumber,
+            originalFileName: req.file.originalname, storedFileName: req.file.filename,
+            mimeType: req.file.mimetype, fileSize: req.file.size, storagePath: req.file.path
         });
+        const metadata = { reportId: report.reportId, fileName: report.originalFileName, status: report.status, uploadDate: report.createdAt };
+        return res.status(201).json({ success: true, data: metadata, report: metadata });
     } catch (error) {
+        await fs.promises.unlink(req.file.path).catch(() => {});
         next(error);
     }
 };
@@ -110,14 +70,14 @@ const markReportReviewed = async (req, res, next) => {
                     status: 'reviewed',
                     reviewedAt: new Date(),
                     reviewedBy: req.admin ? req.admin.username : 'Admin'
-                }, { new: true });
+                }, { returnDocument:'after' });
             }
             if (!updated) {
                 updated = await Report.findOneAndUpdate({ reportId: id }, {
                     status: 'reviewed',
                     reviewedAt: new Date(),
                     reviewedBy: req.admin ? req.admin.username : 'Admin'
-                }, { new: true });
+                }, { returnDocument:'after' });
             }
         } catch (e) {
             updated = null;
@@ -173,7 +133,7 @@ const downloadReportFile = async (req, res, next) => {
             return errorResponse(res, 404, 'Physical report file not found on server.');
         }
 
-        return res.sendFile(path.resolve(filePath));
+        return res.download(path.resolve(filePath), report.originalFileName);
     } catch (error) {
         next(error);
     }

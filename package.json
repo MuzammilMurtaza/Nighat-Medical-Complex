@@ -1,11 +1,19 @@
 {
-    "name": "dr-zaheer-chatbot",
-    "version": "2.0.0",
-    "private": true,
-    "scripts": {
-        "start": "npm run dev --prefix frontend",
-        "dev": "npm run dev --prefix frontend",
-        "start:backend": "npm start --prefix backend",
-        "start:frontend": "npm run dev --prefix frontend"
-    }
+  "name": "dr-zaheer-chatbot",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "start": "npm start --prefix backend",
+    "dev": "node scripts/dev.cjs",
+    "start:backend": "npm start --prefix backend",
+    "start:frontend": "npm run dev --prefix frontend",
+    "postinstall": "npm ci --prefix frontend --no-audit --no-fund && npm ci --prefix backend --no-audit --no-fund",
+    "build": "npm run build --prefix frontend",
+    "lint": "npm run lint --prefix frontend",
+    "test": "npm test --prefix frontend",
+    "test:api": "node scripts/test-api.cjs",
+    "test:e2e": "npm run build && node backend/tests/test_ai_browser.cjs",
+    "create-admin": "node backend/scripts/provisionStaff.js create",
+    "staff-account": "node backend/scripts/provisionStaff.js"
+  }
 }

@@ -1,158 +1,36 @@
-# Dr. Muhammad Zaheer Anjum AI Clinic Assistant & Admin Dashboard
+# Nighat Medical Complex
 
-Complete full-stack patient-facing AI clinic assistant + admin/staff dashboard + Node.js Express backend + MongoDB database system built for **Dr. Muhammad Zaheer Anjum** (Pain Management & Regenerative Medicine Specialist at Stay Young Clinic, Lahore).
+A React and Tailwind patient dashboard and a protected staff dashboard, backed by Express and MongoDB. Appointment booking, scheduling and Nighat AI use the existing clinic services.
 
----
+## Run locally
 
-## 🏥 Clinic & Specialist Details
+1. Install Node.js 22.13 or newer and start MongoDB.
+2. Copy `backend/.env.example` to `backend/.env`. Set the MongoDB URI and a high-entropy JWT secret.
+3. Run `npm install`, then `npm run dev`.
 
-- **Doctor**: Dr. Muhammad Zaheer Anjum
-- **Specialty**: Pain Management & Regenerative Medicine Specialist
-- **Clinic**: Stay Young Clinic, Lahore
-- **Address**: 684 Shadman Main Road, Shadman 1, opposite Fatima Memorial Hospital, Lahore
-- **Phone / WhatsApp**: +92 321 3733332
-- **Working Days**: Monday – Saturday
-- **Consultation Hours**: 12:00 PM – 7:30 PM
-- **Timezone**: Asia/Karachi
+Open [Patient Dashboard](http://127.0.0.1:5005/) or [Staff Login](http://127.0.0.1:5005/admin/login). Staff sign-in requires a provisioned account. See the deployment guide. Active appointment slots come from the approved clinic schedule in MongoDB. The legacy URLs `/patient/index.html`, `/admin/login.html` and `/admin/admin.html` remain supported.
 
----
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Run Express on 5000 and Vite on 5005 |
+| `npm run lint` | Check the React source |
+| `npm test` | Run React component tests |
+| `npm run test:api` | Run secured HTTP and isolated local MongoDB tests |
+| `npm run test:e2e` | Build and run the production React app in Chrome |
+| `npm run build` | Compile the production frontend |
+| `npm start` | Serve the production build from Express |
 
-## 📁 Approved Project Structure
+Playwright Core uses installed Chrome on Windows. Set `NMC_BROWSER_PATH` to a Chromium executable when Chrome is installed elsewhere. API and browser tests require local MongoDB. They create and clean up their own test databases.
 
-```
-dr-muhammad-zaheer-anjum-clinic/
-│
-├── frontend/
-│   ├── patient/
-│   │   ├── index.html
-│   │   ├── style.css
-│   │   └── app.js
-│   └── admin/
-│       ├── admin.html
-│       ├── admin.css
-│       └── admin.js
-│
-├── backend/
-│   ├── server.js
-│   ├── package.json
-│   ├── package-lock.json
-│   ├── .env
-│   ├── .env.example
-│   ├── config/
-│   │   └── database.js
-│   ├── models/
-│   │   ├── Appointment.js
-│   │   ├── Patient.js
-│   │   ├── Report.js
-│   │   ├── Admin.js
-│   │   ├── Clinic.js
-│   │   ├── Treatment.js
-│   │   ├── Consultation.js
-│   │   ├── StaffMessage.js
-│   │   ├── EmergencyAlert.js
-│   │   ├── BlockedSlot.js
-│   │   ├── OffDay.js
-│   │   └── SpecialSchedule.js
-│   ├── controllers/
-│   │   ├── appointmentController.js
-│   │   ├── patientController.js
-│   │   ├── reportController.js
-│   │   ├── adminController.js
-│   │   ├── clinicController.js
-│   │   ├── treatmentController.js
-│   │   ├── consultationController.js
-│   │   ├── staffController.js
-│   │   └── dashboardController.js
-│   ├── routes/
-│   │   ├── appointmentRoutes.js
-│   │   ├── patientRoutes.js
-│   │   ├── reportRoutes.js
-│   │   ├── adminRoutes.js
-│   │   ├── clinicRoutes.js
-│   │   ├── treatmentRoutes.js
-│   │   ├── consultationRoutes.js
-│   │   ├── staffRoutes.js
-│   │   └── dashboardRoutes.js
-│   ├── middleware/
-│   │   ├── authMiddleware.js
-│   │   ├── uploadMiddleware.js
-│   │   ├── errorHandler.js
-│   │   └── validationMiddleware.js
-│   ├── utils/
-│   │   ├── tokenGenerator.js
-│   │   ├── appointmentIdGenerator.js
-│   │   ├── slotGenerator.js
-│   │   └── response.js
-│   └── uploads/
-│       └── medical-reports/
-│
-├── assets/
-│   ├── images/
-│   ├── icons/
-│   └── logos/
-│
-├── README.md
-└── .gitignore
-```
+## Documentation
 
----
+- [Deployment and staff provisioning](DEPLOYMENT_GUIDE.md)
+- [Migration plan](MERN_MIGRATION_PLAN.md)
+- [Migration report](MERN_MIGRATION_REPORT.md)
+- [Project architecture](PROJECT_ARCHITECTURE.md)
+- [API documentation](API_DOCUMENTATION.md)
+- [Security audit](SECURITY_AUDIT_REPORT.md)
+- [Test execution and screenshots](TEST_EXECUTION_REPORT.md)
 
-## ⚡ Installation & Setup
-
-### 1. Prerequisites
-- **Node.js**: v18+ installed
-- **MongoDB**: Local MongoDB instance running or MongoDB Atlas connection URI
-
-### 2. Backend Setup
-```bash
-cd backend
-npm install
-```
-
-### 3. Environment Variables (`backend/.env`)
-Create `.env` inside `backend/` directory:
-```env
-PORT=5000
-NODE_ENV=development
-MONGODB_URI=mongodb://localhost:27017/mza_clinic_db
-JWT_SECRET=mza_clinic_super_secret_jwt_key_2026_safe_medical
-JWT_EXPIRES_IN=7d
-FRONTEND_URL=http://localhost:5000
-MAX_UPLOAD_SIZE=10485760
-```
-
-### 4. Running Development Server
-```bash
-cd backend
-npm start
-```
-The server will be running on `http://localhost:5000`:
-- **Patient Portal**: `http://localhost:5000/patient/index.html`
-- **Admin Dashboard**: `http://localhost:5000/admin/admin.html`
-
----
-
-## 🔐 Security & Validation Features
-
-- **JWT Authentication**: Protects administrative endpoints.
-- **Double-Booking Prevention**: Database-level compound indexes and slot verification.
-- **Sequential Daily Tokens**: Database-safe sequential token numbers (`001`, `002`, `009`).
-- **File Upload Security**: Restricted file types (`.pdf`, `.jpg`, `.jpeg`, `.png`), 10MB limit, file content type validation, and filename sanitization.
-- **Production Guard**: Prevents production startup without active MongoDB connection.
-
----
-
-## 📡 Key REST API Endpoints
-
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` | `/api/appointments/slots?date=YYYY-MM-DD` | Returns available slots for a date (excludes Sundays, off-days, blocked slots) |
-| `POST` | `/api/appointments` | Book appointment & generate token |
-| `GET` | `/api/appointments` | List all appointments |
-| `PATCH` | `/api/appointments/:id/status` | Confirm, Complete, or Cancel appointment |
-| `POST` | `/api/reports` | Upload patient medical report |
-| `GET` | `/api/reports` | List uploaded medical reports |
-| `GET` | `/api/dashboard/stats` | Real-time analytics metrics |
-| `POST` | `/api/auth/login` | Admin login |
-| `POST` | `/api/staff/handover` | Request human staff assistance |
-| `POST` | `/api/staff/emergency` | Register emergency support alert |
+- [Independent post-migration audit](docs/final-audit/COMPLETE_PROJECT_AUDIT_REPORT.md)
+- [Production decision and blockers](docs/final-audit/PRODUCTION_READINESS_REPORT.md)

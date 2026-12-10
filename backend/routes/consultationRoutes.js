@@ -7,7 +7,7 @@ const {
     updateConsultationStatus
 } = require('../controllers/consultationController');
 
-router.post('/', createConsultationRequest);
+router.post('/', require('express-rate-limit').rateLimit({windowMs:60000,limit:10}), createConsultationRequest);
 router.get('/', protectAdmin, getConsultations);
 router.patch('/:id/status', protectAdmin, updateConsultationStatus);
 

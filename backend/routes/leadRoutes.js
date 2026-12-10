@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { protectAdmin } = require('../middleware/authMiddleware');
+const { protectAdmin, requireAdministrator } = require('../middleware/authMiddleware');
 const {
     verifyWebhook,
     handleWebhook,
@@ -23,8 +23,8 @@ const {
 // 1. Meta Webhook & Public Simulator Endpoints
 router.get('/webhook', verifyWebhook);
 router.post('/webhook', handleWebhook);
-router.post('/incoming-test', protectAdmin, simulateIncomingLead);
-router.get('/stream', leadStream);
+router.post('/incoming-test', protectAdmin, requireAdministrator, simulateIncomingLead);
+router.get('/stream', protectAdmin, leadStream);
 
 // 2. Admin Protected Lead Management & Unified Inbox Endpoints
 router.get('/stats', protectAdmin, getLeadStats);
@@ -38,6 +38,6 @@ router.post('/:id/messages', protectAdmin, sendMessage);
 router.post('/:id/follow-up', protectAdmin, scheduleFollowUp);
 router.post('/:id/book-appointment', protectAdmin, bookLeadAppointment);
 router.post('/:id/convert', protectAdmin, convertLead);
-router.delete('/:id', protectAdmin, deleteLead);
+router.delete('/:id', protectAdmin, requireAdministrator, deleteLead);
 
 module.exports = router;

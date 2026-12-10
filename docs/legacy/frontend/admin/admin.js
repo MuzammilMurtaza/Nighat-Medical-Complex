@@ -7,7 +7,6 @@
 const API_BASE = "/api";
 
 const state = {
-    token: localStorage.getItem("mza_admin_token") || null,
     currentPage: "overview",
     appointments: [],
     reports: [],
@@ -46,12 +45,7 @@ const pageSubtitle = document.getElementById("pageSubtitle");
 
 // Headers helper
 function getAuthHeaders() {
-    const headers = { "Content-Type": "application/json" };
-    const token = state.token || localStorage.getItem("mza_admin_token");
-    if (token) {
-        headers["Authorization"] = `Bearer ${token}`;
-    }
-    return headers;
+    return { "Content-Type": "application/json", "X-NMC-Admin": "1" };
 }
 
 // Initialize Application
@@ -99,12 +93,8 @@ function setupRealTimeAutoSync() {
 }
 
 async function checkAuthGuard() {
-    const token = localStorage.getItem("mza_admin_token");
-    if (!token) {
-        window.location.replace("login.html");
-        return false;
-    }
-    state.token = token;
+    localStorage.removeItem("mza_admin_token");
+    localStorage.removeItem("mza_admin_user");
     try {
         const res = await adminFetch(`${API_BASE}/auth/me`, {
             headers: getAuthHeaders(),
@@ -119,7 +109,8 @@ async function checkAuthGuard() {
         }
         return true;
     } catch (e) {
-        return true;
+        window.location.replace("login.html");
+        return false;
     }
 }
 
@@ -317,7 +308,7 @@ function updateOverviewDOM() {
         completed: state.appointments.filter(a => a.status === 'completed').length,
         cancelled: state.appointments.filter(a => a.status === 'cancelled').length,
         noShows: state.appointments.filter(a => a.status === 'no-show').length,
-        availableSlotsToday: 16,
+        availableSlotsToday: "?",
         blockedSlotsCount: state.blockedSlots.length,
         upcomingDoctorLeave: state.offDays.length,
         pendingConsultations: state.consultations.filter(c => c.status === 'pending').length,
@@ -356,6 +347,8 @@ function updateOverviewDOM() {
     setBadgeStatus("aiStatus", s.integrations?.aiAssistant || "ACTIVE");
     setBadgeStatus("adsAutomationStatus", s.integrations?.adsLeadAutomation || "ACTIVE");
 
+    updateOperations();
+
     // Recent Appointments Table
     const tableBody = document.getElementById("recentAppointmentsTable");
     if (tableBody) {
@@ -374,13 +367,13 @@ function updateOverviewDOM() {
         } else {
             tableBody.innerHTML = state.appointments.slice(0, 5).map(app => `
                 <tr>
-                    <td><strong>${app.tokenNumber}</strong></td>
-                    <td><code>${app.appointmentId}</code></td>
-                    <td><strong>${app.patientName}</strong><small class="text-muted">${app.scheduleReviewRequired ? "ADMIN REVIEW REQUIRED: schedule conflict - " : ""}${app.doctorName || ""} · ${app.source || ""}</small></td>
-                    <td>${app.phone}</td>
+                    <td><strong>${escapeHtml(app.tokenNumber)}</strong></td>
+                    <td><code>${escapeHtml(app.appointmentId)}</code></td>
+                    <td><strong>${escapeHtml(app.patientName)}</strong><small class="text-muted">${app.scheduleReviewRequired ? "ADMIN REVIEW REQUIRED: schedule conflict - " : ""}${escapeHtml(app.doctorName || "")} · ${escapeHtml(app.source || "")}</small></td>
+                    <td>${escapeHtml(app.phone)}</td>
                     <td>${app.appointmentType}</td>
                     <td>${app.date} \| ${app.time}</td>
-                    <td>${app.clinic || 'Clinic not recorded'}</td>
+                    <td>${escapeHtml(app.clinic || 'Clinic not recorded')}</td>
                     <td><span class="status-badge ${app.status.toLowerCase()}">${app.status.toUpperCase()}</span></td>
                 </tr>
             `).join("");
@@ -511,10 +504,10 @@ function renderAppointmentsPage() {
                     <tbody>
                         ${state.appointments.length ? state.appointments.map(app => `
                             <tr>
-                                <td><strong>${app.tokenNumber}</strong></td>
-                                <td><code>${app.appointmentId}</code></td>
-                                <td><strong>${app.patientName}</strong><small class="text-muted">${app.scheduleReviewRequired ? "ADMIN REVIEW REQUIRED: schedule conflict - " : ""}${app.doctorName || ""} · ${app.source || ""}</small></td>
-                                <td>${app.phone}</td>
+                                <td><strong>${escapeHtml(app.tokenNumber)}</strong></td>
+                                <td><code>${escapeHtml(app.appointmentId)}</code></td>
+                                <td><strong>${escapeHtml(app.patientName)}</strong><small class="text-muted">${app.scheduleReviewRequired ? "ADMIN REVIEW REQUIRED: schedule conflict - " : ""}${escapeHtml(app.doctorName || "")} · ${escapeHtml(app.source || "")}</small></td>
+                                <td>${escapeHtml(app.phone)}</td>
                                 <td>${app.appointmentType}</td>
                                 <td>${app.clinic}</td>
                                 <td>${app.date} | ${app.time}</td>
@@ -546,8 +539,11 @@ async function changeAppStatus(id, newStatus) {
         });
         const json = await res.json();
         if (json.success) {
-            await fetchAppointments();
-            renderAppointmentsPage();
+            await Promise.all([fetchAppointments(),fetchStats()]);
+            updateOverviewDOM();
+            if (state.currentPage === 'appointments') renderAppointmentsPage();
+        } else {
+            alert(json.message || 'Unable to update appointment.');
         }
     } catch (e) {
         alert("Failed to update status.");
@@ -902,12 +898,12 @@ function renderReportsPage() {
                             return `
                             <tr>
                                 <td><code>${r.reportId}</code></td>
-                                <td><strong>${r.patientName || 'Patient'}</strong></td>
-                                <td>${r.phone}</td>
+                                <td><strong>${escapeHtml(r.patientName || 'Patient')}</strong></td>
+                                <td>${escapeHtml(r.phone)}</td>
                                 <td><strong>${r.token || 'N/A'}</strong></td>
                                 <td><code>${r.appointmentId || 'N/A'}</code></td>
                                 <td><span class="status-badge reviewed">${r.reportType}</span></td>
-                                <td>${r.originalFileName}</td>
+                                <td>${escapeHtml(r.originalFileName)}</td>
                                 <td><small>${dateStr}</small></td>
                                 <td><span class="status-badge ${r.status === 'reviewed' ? 'confirmed' : 'pending'}">${(r.status || 'NEW').toUpperCase()}</span></td>
                                 <td>
@@ -1899,7 +1895,7 @@ async function loadModalMessages(leadId, isSilent = false) {
 
 function escapeHtml(unsafe) {
     if (!unsafe) return "";
-    return unsafe
+    return String(unsafe)
         .replace(/&/g, "&amp;")
         .replace(/</g, "&lt;")
         .replace(/>/g, "&gt;")
@@ -2331,7 +2327,139 @@ async function rescheduleAdminAppointment(id) {
     const times=document.createElement('select');times.className='form-input';times.required=true;times.setAttribute('aria-label','New appointment time');
     const save=document.createElement('button');save.type='submit';save.className='btn-primary';save.textContent='Save new date and time';save.disabled=true;
     const status=document.createElement('p');status.setAttribute('role','status');
-    form.append(title,date,times,save,status);dynamicAdminPage.prepend(form);
+    form.append(title,date,times,save,status);(state.currentPage === 'overview' ? document.getElementById('operationsBooking') : dynamicAdminPage).prepend(form);
     date.onchange=async()=>{save.disabled=true;times.replaceChildren();try{const response=await adminFetch('/api/appointments/slots?date='+encodeURIComponent(date.value)+'&doctorId='+encodeURIComponent(appointment.doctorId||''));const json=await response.json();if(!response.ok||!json.success)throw new Error();for(const time of json.data.slots){const option=document.createElement('option');option.value=time;option.textContent=time;times.append(option);}save.disabled=!times.options.length;status.textContent=times.options.length?'Select a time and save.':json.data.reason;}catch(_){status.textContent='Unable to load availability. Please retry.';}};
-    form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{const response=await adminFetch('/api/appointments/'+encodeURIComponent(id)+'/reschedule',{method:'PATCH',body:JSON.stringify({date:date.value,time:times.value})});const json=await response.json();if(!response.ok||!json.success)throw new Error(json.message||'Rescheduling failed');await fetchAppointments();renderAppointmentsPage();}catch(error){status.textContent=error.message;save.disabled=false;}};
+    form.onsubmit=async event=>{event.preventDefault();save.disabled=true;try{const response=await adminFetch('/api/appointments/'+encodeURIComponent(id)+'/reschedule',{method:'PATCH',body:JSON.stringify({date:date.value,time:times.value})});const json=await response.json();if(!response.ok||!json.success)throw new Error(json.message||'Rescheduling failed');form.remove();await fetchAppointments();await fetchStats();updateOverviewDOM();if(state.currentPage==='appointments')renderAppointmentsPage();}catch(error){status.textContent=error.message;save.disabled=false;}};
 }
+
+function operationsDate() {
+    return new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Karachi', year:'numeric', month:'2-digit', day:'2-digit' }).format(new Date());
+}
+function updateOperations() {
+    const list = document.getElementById('operationsAppointments');
+    const search = document.getElementById('operationsSearch').value.trim().toLowerCase();
+    const date = document.getElementById('operationsDate').value;
+    const today = operationsDate();
+    document.getElementById('operationsActivity').textContent =
+        state.appointments.filter(item => item.date === today).length + ' today · ' +
+        state.appointments.filter(item => item.date > today && !/^cancelled$/i.test(item.status)).length + ' upcoming · ' +
+        state.staffMessages.length + ' staff conversations · ' +
+        state.emergencyAlerts.filter(item => item.status === 'open').length + ' open emergency alerts';
+    const appointments = state.appointments.filter(item => (!date || item.date === date)
+        && (date || search || item.date >= today)
+        && (!search || [item.patientName,item.phone,item.appointmentId].some(value => String(value || '').toLowerCase().includes(search))))
+        .sort((a,b) => a.date.localeCompare(b.date)).slice(0,20);
+    const calendar = document.getElementById('operationsWeek');
+    const week = Array.from({ length:7 },(_, offset) => {
+        const day = new Date(today+'T00:00:00Z');
+        day.setUTCDate(day.getUTCDate()+offset);
+        const value = day.toISOString().slice(0,10);
+        const count = state.appointments.filter(item => item.date === value && !/^cancelled$/i.test(item.status)).length;
+        return { value, count, label:day.toLocaleDateString('en-PK',{timeZone:'UTC',weekday:'short',day:'numeric'}) };
+    });
+    const weekSignature = JSON.stringify({ week,date });
+    if (calendar.dataset.signature !== weekSignature) {
+        calendar.dataset.signature = weekSignature;
+        calendar.replaceChildren(...week.map(day => {
+            const control = document.createElement('button');
+            control.type = 'button';
+            control.className = 'btn-action';
+            control.textContent = day.label + ' · ' + day.count;
+            control.setAttribute('aria-pressed',String(day.value === date));
+            control.onclick = () => {
+                document.getElementById('operationsDate').value = day.value === date ? '' : day.value;
+                updateOperations();
+                [...calendar.children].find(button => button.textContent === control.textContent)?.focus();
+            };
+            return control;
+        }));
+    }
+    const signature = JSON.stringify(appointments);
+    if (signature === list.dataset.signature) return;
+    list.dataset.signature = signature;
+    list.replaceChildren();
+    if (!appointments.length) list.textContent = 'No matching appointments.';
+    for (const item of appointments) {
+        const row = document.createElement('article');
+        const summary = document.createElement('p');
+        summary.textContent = [item.patientName,item.appointmentId,item.doctorName,item.date,item.time,item.status].filter(Boolean).join(' · ');
+        row.append(summary);
+        for (const [label,action] of [
+            ['Confirm',() => changeAppStatus(item._id,'confirmed')],
+            ['Complete',() => changeAppStatus(item._id,'completed')],
+            ['No-show',() => changeAppStatus(item._id,'no-show')],
+            ['Cancel',() => changeAppStatus(item._id,'cancelled')],
+            ['Reschedule',() => rescheduleAdminAppointment(item._id)],
+            ['Issue access key',async () => {
+                if (!window.confirm('Issue a new key after verifying this patient? This revokes previous appointment access.')) return;
+                try {
+                    const response = await adminFetch('/api/appointments/' + encodeURIComponent(item.appointmentId) + '/recovery',{method:'POST'});
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.message);
+                    window.prompt('Share this key with the verified patient through an approved channel.',data.data.accessKey);
+                } catch (error) { alert(error.message || 'Could not issue a key.'); }
+            }]
+        ]) {
+            const control = document.createElement('button');
+            control.type = 'button';
+            control.className = 'btn-action';
+            control.textContent = label;
+            control.onclick = action;
+            if (label === 'Reschedule') control.disabled = ['cancelled','completed','no-show'].includes(item.status.toLowerCase());
+            row.append(control);
+        }
+        list.append(row);
+    }
+}
+document.addEventListener('DOMContentLoaded',async () => {
+    const form = document.getElementById('operationsForm');
+    const feedback = document.getElementById('operationsBookingStatus');
+    const submit = form.querySelector('button');
+    const { date, time, doctorId, patientName, phone } = form.elements;
+    date.value = date.min = operationsDate();
+    document.getElementById('operationsSearch').oninput = updateOperations;
+    document.getElementById('operationsDate').onchange = updateOperations;
+    let sequence = 0;
+    async function slots() {
+        const current = ++sequence;
+        submit.disabled = true;
+        time.replaceChildren();
+        if (!date.value || !doctorId.value) return;
+        feedback.textContent = 'Loading slots…';
+        try {
+            const response = await adminFetch('/api/appointments/slots?' + new URLSearchParams({date:date.value,doctorId:doctorId.value}));
+            const result = await response.json();
+            if (current !== sequence) return;
+            if (!response.ok) throw new Error(result.message);
+            time.replaceChildren(...result.data.slots.map(slot => new Option(slot,slot)));
+            submit.disabled = !time.length;
+            feedback.textContent = time.length ? time.length + ' available slots' : result.data.reason;
+        } catch (error) { if (current === sequence) feedback.textContent = error.message || 'Unable to load slots.'; }
+    }
+    date.onchange = doctorId.onchange = slots;
+    form.onsubmit = async event => {
+        event.preventDefault();
+        submit.disabled = true;
+        try {
+            const response = await adminFetch('/api/appointments',{method:'POST',body:JSON.stringify({
+                patientName:patientName.value,phone:phone.value,date:date.value,time:time.value,doctorId:doctorId.value
+            })});
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.message);
+            await Promise.all([fetchAppointments(),fetchStats(),slots()]);
+            updateOverviewDOM();
+            feedback.textContent = 'Booked ' + result.data.appointmentId + ' · token ' + result.data.tokenNumber;
+        } catch (error) {
+            await slots();
+            feedback.textContent = error.message || 'Booking could not be saved.';
+        }
+    };
+    try {
+        const response = await adminFetch('/api/knowledge');
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message);
+        doctorId.replaceChildren(...result.data.doctors.map(doctor => new Option(doctor.name,doctor.id)));
+        if (result.data.schedule.doctorId) doctorId.value = result.data.schedule.doctorId;
+        await slots();
+    } catch (error) { feedback.textContent = error.message || 'Doctor list unavailable.'; }
+});

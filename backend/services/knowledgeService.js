@@ -63,7 +63,7 @@ async function updateKnowledge(payload) {
  if(!Number.isInteger(candidate.schedule.slotMinutes)) throw Object.assign(new Error('Slot duration must be whole minutes'),{statusCode:400});
  for(const day of Object.values(candidate.schedule.weekly?.toObject?.()||{})) for(const pause of (day?.breaks||[])) if(pause.start>=pause.end||pause.start<day.open||pause.end>day.close) throw Object.assign(new Error('Breaks must fit inside consultation hours'),{statusCode:400});
  const update = Object.fromEntries(allowed.map(k => [k, candidate.toObject()[k]]));
- return KnowledgeBase.findOneAndUpdate({ key: KEY }, { $set: update }, { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true });
+ return KnowledgeBase.findOneAndUpdate({ key: KEY }, { $set: update }, { returnDocument:'after', upsert: true, runValidators: true, setDefaultsOnInsert: true });
 }
 async function withKnowledge(fn) { return context.run(await getKnowledge(), fn); }
 module.exports = { approve, bookingDoctor, KEY, SYSTEM_INSTRUCTIONS, GREETINGS, getRawKnowledge, getKnowledge, updateKnowledge, currentKnowledge, info, answer, matchTopic, unknown, withKnowledge };

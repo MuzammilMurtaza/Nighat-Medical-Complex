@@ -148,7 +148,7 @@ const addSpecialSchedule = async (req, res, next) => {
 
         let created;
         try {
-            created = await SpecialSchedule.findOneAndUpdate({date}, {$set:{openingTime,closingTime,reason,slots: Array.isArray(req.body.slots) ? req.body.slots : []}}, {upsert:true,new:true,runValidators:true});
+            created = await SpecialSchedule.findOneAndUpdate({date}, {$set:{openingTime,closingTime,reason,slots: Array.isArray(req.body.slots) ? req.body.slots : []}}, {upsert:true,returnDocument:'after',runValidators:true});
         } catch (e) {
             return errorResponse(res,409,'This schedule override could not be saved. It may already exist.');
         }

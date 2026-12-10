@@ -1,80 +1,50 @@
+﻿const { randomUUID } = require('node:crypto');
 const Consultation = require('../models/Consultation');
+const { clinicNow, minutes } = require('../utils/slotGenerator');
+const { normalizePhone } = require('../services/bookingService');
+const { getDBStatus } = require('../config/database');
 const { successResponse, errorResponse } = require('../utils/response');
 
-let memoryConsultations = [];
-
-const createConsultationRequest = async (req, res, next) => {
+async function createConsultationRequest(req, res, next) {
+    const { patientName, phone, preferredDate, preferredTime, reason = '' } = req.body || {};
+    const now = clinicNow();
+    const minute = typeof preferredTime === 'string' ? minutes(preferredTime) : NaN;
+    const parsed = typeof preferredDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(preferredDate)
+        ? new Date(preferredDate + 'T00:00:00Z') : null;
+    if (typeof patientName !== 'string' || patientName.trim().length < 2 || patientName.trim().length > 160 ||
+        typeof phone !== 'string' || typeof reason !== 'string' || reason.length > 1000 ||
+        !parsed || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0,10) !== preferredDate ||
+        !Number.isFinite(minute) || preferredDate < now.date || (preferredDate === now.date && minute <= now.minute)) {
+        return errorResponse(res,400,'Enter a valid consultation date, time and patient details.');
+    }
     try {
-        const { patientName, phone, preferredDate, preferredTime, reason } = req.body;
-        if (!patientName || !phone || !preferredDate || !preferredTime) {
-            return errorResponse(res, 400, 'Patient Name, Phone, Preferred Date, and Preferred Time are required.');
-        }
-
-        const requestId = `VRT-${Date.now().toString().slice(-6)}`;
-        const consultationData = {
-            requestId,
-            patientName: patientName.trim(),
-            phone: phone.trim(),
-            preferredDate,
-            preferredTime,
-            reason: reason || '',
-            status: 'pending',
-            createdAt: new Date().toISOString()
-        };
-
-        let created;
-        try {
-            created = await Consultation.create(consultationData);
-        } catch (e) {
-            created = { ...consultationData, _id: `mem_vrt_${Date.now()}` };
-            memoryConsultations.unshift(created);
-        }
-
-        return successResponse(res, 201, 'Virtual consultation request submitted successfully', created);
+        const normalizedPhone = normalizePhone(phone);
+        if (!getDBStatus()) return errorResponse(res,503,'Consultation requests are temporarily unavailable.');
+        const item = await Consultation.create({
+            requestId:'VRT-'+randomUUID(),patientName:patientName.trim(),phone:normalizedPhone,
+            preferredDate,preferredTime,reason:reason.trim()
+        });
+        return successResponse(res,201,'Virtual consultation request submitted successfully',{requestId:item.requestId,status:item.status});
     } catch (error) {
+        if (error.statusCode===400) return errorResponse(res,400,error.message);
         next(error);
     }
-};
-
-const getConsultations = async (req, res, next) => {
+}
+async function getConsultations(req,res,next) {
     try {
-        let list = [];
-        try {
-            list = await Consultation.find().sort({ createdAt: -1 });
-        } catch (e) {
-            list = memoryConsultations;
-        }
-        return successResponse(res, 200, 'Virtual consultations fetched', list);
-    } catch (error) {
-        next(error);
-    }
-};
-
-const updateConsultationStatus = async (req, res, next) => {
+        if (!getDBStatus()) return errorResponse(res,503,'Consultations are temporarily unavailable.');
+        const records = await Consultation.find().sort({createdAt:-1});
+        return successResponse(res,200,'Virtual consultations fetched',records);
+    } catch (error) { next(error); }
+}
+async function updateConsultationStatus(req,res,next) {
     try {
-        const { id } = req.params;
-        const { status } = req.body;
-        let updated;
-
-        try {
-            updated = await Consultation.findByIdAndUpdate(id, { status }, { new: true });
-        } catch (e) {
-            const item = memoryConsultations.find(c => c._id === id || c.requestId === id);
-            if (item) {
-                item.status = status;
-                updated = item;
-            }
-        }
-
-        if (!updated) return errorResponse(res, 404, 'Consultation request not found.');
-        return successResponse(res, 200, `Consultation request status updated to ${status}`, updated);
-    } catch (error) {
-        next(error);
-    }
-};
-
-module.exports = {
-    createConsultationRequest,
-    getConsultations,
-    updateConsultationStatus
-};
+        const status = req.body?.status;
+        if (!['pending','approved','completed','cancelled'].includes(status)) return errorResponse(res,400,'Invalid consultation status.');
+        if (!getDBStatus()) return errorResponse(res,503,'Consultations are temporarily unavailable.');
+        const updated = await Consultation.findByIdAndUpdate(req.params.id,{$set:{status}},{returnDocument:'after',runValidators:true});
+        if (!updated) return errorResponse(res,404,'Consultation request not found.');
+        return successResponse(res,200,'Appointment request updated',updated);
+    } catch (error) { next(error); }
+}
+module.exports = { createConsultationRequest, getConsultations, updateConsultationStatus };

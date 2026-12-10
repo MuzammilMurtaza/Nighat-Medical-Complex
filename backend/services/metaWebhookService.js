@@ -149,7 +149,7 @@ const processLeadgenPayload = async (leadValue, notifyCallback) => {
             conversationMode: 'AI',
             metadata: { formId, pageId, raw: leadValue }
         });
-        console.log(`[Meta Webhook] Created new Ads Lead: ${lead.leadId} (${lead.patientName})`);
+        console.log('[Meta Webhook] Created new lead.');
     }
 
     // Process initial message through AI
@@ -230,7 +230,7 @@ const sendWhatsAppCloudMessage = async (toPhone, engineResult) => {
         if (!res.ok) throw new Error('WhatsApp delivery failed');
         console.log('[WhatsApp Adapter] Cloud API message accepted.');
     } catch (e) {
-        console.error('[WhatsApp Adapter] Failed to dispatch Cloud API message:', e.message);
+        console.error('[WhatsApp Adapter] Failed to dispatch Cloud API message:', e.name);
     }
 };
 
