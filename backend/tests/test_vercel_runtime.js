@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { randomBytes } = require('node:crypto');
+const { createHmac, randomBytes } = require('node:crypto');
 const mongoose = require('mongoose');
 const request = require('supertest');
 process.env.VERCEL = '1';
@@ -7,7 +7,25 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = randomBytes(32).toString('hex');
 process.env.CRON_SECRET = randomBytes(32).toString('hex');
 process.env.TEST_MONGODB_URI = 'mongodb://127.0.0.1:27017/nighat_vercel_test_' + Date.now();
-const app = require('../../api/[...path]');
+const entrypoints = [
+    require('../../api/[segment1]'),
+    require('../../api/[segment1]/[segment2]'),
+    require('../../api/[segment1]/[segment2]/[segment3]'),
+    require('../../api/[segment1]/[segment2]/[segment3]/[segment4]')
+];
+const expressApp = require('../app');
+assert.ok(entrypoints.every(handler => handler === expressApp), 'Every Vercel entrypoint must directly export Express');
+assert.equal(require('../../vercel.json').functions['api/**/*.js'].maxDuration,60);
+
+// Route by the same segment depth as the filesystem, handing requests over untouched.
+const app = (req,res) => {
+    const path = req.url.split('?')[0];
+    const depth = path.split('/').filter(Boolean).length - 1;
+    const handler = path.startsWith('/api/') && entrypoints[depth-1];
+    if (handler) return handler(req,res);
+    res.writeHead(404,{'Content-Type':'text/plain'}).end('No matching function entrypoint');
+};
+const json = response => assert.match(response.headers['content-type'],/^application\/json\b/);
 const db = new URL(process.env.TEST_MONGODB_URI).pathname.slice(1);
 const Appointment = require('../models/Appointment');
 const Report = require('../models/Report');
@@ -23,6 +41,27 @@ async function main() {
     await request(app).get('/api/cron/follow-ups').expect(401);
     await Promise.all(Array.from({length:3},()=>request(app).get('/api/ready').expect(200)));
     assert.equal(mongoose.connection.name,db);
+    await request(app).get('/api/knowledge').expect(200).expect(json);
+    await request(app).get(portal+'/records').expect(200).expect(json);
+    await request(app).get(portal+'/clinic-status').expect(200).expect(json);
+    await require('../services/configureKhurram').configureKhurram();
+    const monday = new Date(Date.now()+7*86400000);
+    while (monday.getUTCDay()!==1) monday.setUTCDate(monday.getUTCDate()+1);
+    const slots = await request(app).get('/api/appointments/slots')
+        .query({date:monday.toISOString().slice(0,10),doctorId:'dr-khurram'}).expect(200).expect(json);
+    assert.equal(slots.body.data.slots.length,30);
+    await request(app).get('/api/auth/me').expect(401).expect(json);
+    await request(app).get('/api/staff/inbox/missing/takeover').expect(404).expect(json);
+    await request(app).post('/api/staff/inbox/missing/takeover').send({}).expect(401).expect(json);
+    await request(app).get('/api/staff/chat/messages').set('X-NMC-Patient','1').expect(200).expect(json);
+    await request(app).patch('/api/appointments/missing/status').send({status:'cancelled'}).expect(401).expect(json);
+    await request(app).delete('/api/clinics/off-days/missing').expect(401).expect(json);
+
+    process.env.META_APP_SECRET = randomBytes(32).toString('hex');
+    const rawWebhook = '{  "object": "page", "entry": [] }';
+    const signature = createHmac('sha256',process.env.META_APP_SECRET).update(rawWebhook).digest('hex');
+    await request(app).post('/api/leads/webhook?source=fixture')
+        .set('X-Hub-Signature-256','sha256='+signature).type('json').send(rawWebhook).expect(200).expect(json);
     const accessKey = randomBytes(32).toString('hex');
     const appointmentId = 'TEST-VERCEL-REPORT';
     const owner = request.agent(app);
@@ -61,7 +100,10 @@ async function main() {
     const password = randomBytes(24).toString('hex');
     await require('../models/Admin').create({username:'vercel-audit',email:'vercel-audit@example.test',
         password:await require('bcryptjs').hash(password,4)});
-    await staff.post('/api/auth/login').set('X-NMC-Admin','1').send({username:'vercel-audit',password}).expect(200);
+    await staff.post('/api/auth/login').set('X-NMC-Admin','1').send({username:'vercel-audit',password}).expect(200).expect(json);
+    await staff.get('/api/auth/me').expect(200).expect(json);
+    await staff.patch('/api/appointments/'+appointmentId+'/status').set('X-NMC-Admin','1')
+        .send({status:'confirmed'}).expect(200).expect(json);
     await request(app).get('/api/reports/'+reportId+'/download').expect(401);
     const staffPart = await staff.get('/api/reports/'+reportId+'/download').set('Range','bytes=0-1023').expect(206);
     assert.deepEqual(staffPart.body,data.subarray(0,1024));
