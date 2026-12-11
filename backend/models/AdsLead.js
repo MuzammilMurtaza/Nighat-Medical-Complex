@@ -146,6 +146,7 @@ const adsLeadSchema = new mongoose.Schema({
         type: Date,
         default: null
     },
+    followUpJobId: { type: String },
     followUpStatus: {
         type: String,
         enum: ['none', 'scheduled', 'sent', 'cancelled', 'completed'],

@@ -24,7 +24,8 @@ const app = express();
 
 // Production Security & Utility Middleware
 const production = process.env.NODE_ENV === 'production';
-if (process.env.NMC_TRUST_PROXY) app.set('trust proxy', process.env.NMC_TRUST_PROXY);
+if (process.env.VERCEL === '1') app.set('trust proxy', 1);
+else if (process.env.NMC_TRUST_PROXY) app.set('trust proxy', process.env.NMC_TRUST_PROXY);
 app.use(helmet({
     contentSecurityPolicy: production ? { directives: {
         scriptSrc: ["'self'"],
@@ -38,12 +39,32 @@ app.use(cors({
     origin: (origin, callback) => callback(null, !!origin && origin === process.env.FRONTEND_URL),
     credentials: true
 }));
-app.use(express.json({ limit: '10mb', verify: (req, res, buffer) => {
+app.use(express.json({ limit: process.env.VERCEL === '1' ? '4mb' : '10mb', verify: (req, res, buffer) => {
     if (req.originalUrl.split('?')[0] === '/api/leads/webhook') req.rawBody = Buffer.from(buffer);
 } }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: process.env.VERCEL === '1' ? '4mb' : '10mb' }));
 morgan.token('route-path', req => req.route?.path?.toString() || 'unmatched');
 app.use(morgan(':method :route-path :status :response-time ms'));
+
+const { connectDB, getDBStatus } = require('./config/database');
+const serverless = process.env.VERCEL === '1';
+if (serverless) {
+    app.use('/api', async (req, res, next) => {
+        if (req.path === '/health' || req.path === '/cron/follow-ups') return next();
+        if ((process.env.JWT_SECRET || '').length < 32 || !await connectDB()) {
+            return res.status(503).set('Cache-Control','no-store').json({success:false,message:'Clinic database is unavailable.'});
+        }
+        next();
+    });
+}
+app.get('/api/cron/follow-ups', require('./middleware/followUpCron'));
+app.get('/api/report-config', (req,res) => res.json({
+    success:true, data:{
+        maxUploadBytes:require('./middleware/uploadMiddleware').maxReportBytes,
+        directUploadBytes:require('./middleware/uploadMiddleware').maxUploadBytes,
+        chunkBytes:require('./middleware/reportParts').chunkBytes
+    }
+}));
 
 // API Routes
 app.use('/api/patient-portal', require('./routes/patientPortalRoutes'));
@@ -69,18 +90,18 @@ app.get('/api/health', (req, res) => {
 });
 
 app.get('/api/ready', (req,res) => {
-    const ready = require('./config/database').getDBStatus();
+    const ready = getDBStatus();
     res.set('Cache-Control','no-store').status(ready?200:503).json({ready});
 });
 
 // Serve the SPA only for page routes. API and download misses retain their own status.
 const frontend = path.resolve(__dirname, '../frontend/dist');
 const legacy = process.env.NMC_LEGACY_FRONTEND === 'true';
-if (legacy && process.env.NODE_ENV !== 'production') {
+if (!serverless && legacy && process.env.NODE_ENV !== 'production') {
     app.use('/patient', express.static(path.join(__dirname, '../docs/legacy/frontend/patient')));
     app.use('/admin', express.static(path.join(__dirname, '../docs/legacy/frontend/admin')));
     app.get('/', (req,res) => res.redirect('/patient/index.html'));
-} else {
+} else if (!serverless) {
     app.use('/assets', express.static(path.join(frontend,'assets'), { immutable:true, maxAge:'1y' }));
     app.get(/^\/(?:patient(?:\/index\.html)?|admin(?:\/[a-z-]+(?:\.html)?)?)?\/?$/, (req,res,next) => {
         res.set('Cache-Control','no-cache');
@@ -91,6 +112,8 @@ if (legacy && process.env.NODE_ENV !== 'production') {
         });
     });
 }
+
+app.use('/api',(req,res)=>res.status(404).json({success:false,message:'API route not found.'}));
 
 // Central Error Handler Middleware
 app.use(errorHandler);

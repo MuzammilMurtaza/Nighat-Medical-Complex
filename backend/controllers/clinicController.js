@@ -29,6 +29,7 @@ const getOffDays = async (req, res, next) => {
         try {
             list = await OffDay.find().sort({ date: 1 });
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             list = memoryOffDays;
         }
         return successResponse(res, 200, 'Off-days fetched', list);
@@ -64,6 +65,7 @@ const deleteOffDay = async (req, res, next) => {
         try {
             await OffDay.findByIdAndDelete(id);
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             memoryOffDays = memoryOffDays.filter(o => o._id !== id && o.date !== id);
         }
         return successResponse(res, 200, 'Off-day removed successfully');
@@ -79,6 +81,7 @@ const getBlockedSlots = async (req, res, next) => {
         try {
             list = await BlockedSlot.find().sort({ date: 1, time: 1 });
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             list = memoryBlockedSlots;
         }
         return successResponse(res, 200, 'Blocked slots fetched', list);
@@ -114,6 +117,7 @@ const deleteBlockedSlot = async (req, res, next) => {
         try {
             await BlockedSlot.findByIdAndDelete(id);
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             memoryBlockedSlots = memoryBlockedSlots.filter(b => b._id !== id);
         }
         return successResponse(res, 200, 'Slot unblocked successfully');
@@ -129,6 +133,7 @@ const getSpecialSchedules = async (req, res, next) => {
         try {
             list = await SpecialSchedule.find().sort({ date: 1 });
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             list = memorySpecialSchedules;
         }
         return successResponse(res, 200, 'Special schedules fetched', list);

@@ -1,5 +1,5 @@
 const express = require('express');
-const { rateLimit } = require('express-rate-limit');
+const rateLimit = require('../middleware/clinicRateLimit');
 const Appointment = require('../models/Appointment');
 const Report = require('../models/Report');
 const OffDay = require('../models/OffDay');
@@ -13,7 +13,7 @@ const reports = require('../controllers/reportController');
 const { successResponse: ok, errorResponse: fail } = require('../utils/response');
 
 const router = express.Router();
-const limited = limit => rateLimit({
+const limited = (namespace,limit) => rateLimit(namespace,{
     windowMs: 60000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
     handler: (req,res) => fail(res,429,'Too many requests. Please try again in a minute.')
 });
@@ -44,10 +44,10 @@ router.get('/records', run(async (req, res) => {
     if (!granted.length) return ok(res, 200, 'Verification required', { verified: false, appointments: [], reports: [] });
     const appointments = await Appointment.find(access.scope(granted)).select(fields).sort({ date: 1 }).lean();
     const reports = await Report.find({ ownerAppointment: { $in: appointments.map(item => item._id) } })
-        .select('reportId appointmentId originalFileName status createdAt').sort({ createdAt: -1 }).lean();
+        .select('reportId appointmentId originalFileName status createdAt fileSize').sort({ createdAt: -1 }).lean();
     return ok(res, 200, 'Patient records', { verified: !!appointments.length, appointments, reports });
 }));
-router.post('/bookings', limited(15), access.protectWrite, run(async (req, res) => {
+router.post('/bookings', limited('booking',15), access.protectWrite, run(async (req, res) => {
     const { accessKey, patientName, phone, date, time, doctorId, notes } = req.body;
     if (!access.validKey(accessKey)) return fail(res, 400, 'Invalid booking credential.');
     const appointment = await bookAppointment({
@@ -58,7 +58,7 @@ router.post('/bookings', limited(15), access.protectWrite, run(async (req, res) 
     access.grant(req, res, appointment.appointmentId, accessKey);
     return ok(res, 201, 'Appointment booked', { appointmentId: appointment.appointmentId, tokenNumber: appointment.tokenNumber });
 }));
-router.post('/verify', limited(8), access.protectWrite, run(async (req, res) => {
+router.post('/verify', limited('verify',8), access.protectWrite, run(async (req, res) => {
     const { appointmentId, accessKey } = req.body;
     if (typeof appointmentId !== 'string' || appointmentId.length > 100 || !access.validKey(accessKey)) {
         return fail(res, 400, 'Enter a valid reference and access key.');
@@ -72,7 +72,7 @@ router.post('/sign-out', access.protectWrite, (req, res) => {
     access.signOut(res);
     return ok(res, 200, 'Patient access locked');
 });
-router.patch('/bookings/:id', limited(20), access.protectWrite, access.owned, run(async (req, res) => {
+router.patch('/bookings/:id', limited('modify',20), access.protectWrite, access.owned, run(async (req, res) => {
     const { action, date, time, reason } = req.body;
     const appointment = req.appointment;
     const now = clinicNow();
@@ -100,11 +100,13 @@ router.patch('/bookings/:id', limited(20), access.protectWrite, access.owned, ru
     const record = Object.fromEntries(fields.split(' ').map(field=>[field,updated[field]]));
     return ok(res, 200, 'Appointment updated',record);
 }));
-router.post('/reports', limited(8), access.protectWrite, access.owned, uploadReport.single('reportFile'), reports.uploadMedicalReport);
-router.get('/reports/:reportId', run(async (req, res) => {
+router.post('/reports', limited('report',8), access.protectWrite, access.owned, uploadReport.single('reportFile'), reports.uploadMedicalReport);
+const {receiveChunk,receiveReportPart} = require('../middleware/reportParts');
+router.post('/reports/parts', limited('report-parts',40), access.protectWrite, access.owned, receiveChunk, receiveReportPart);
+router.get('/reports/:reportId', run(async (req, res, next) => {
     const appointments = await Appointment.find(access.scope(access.grants(req))).distinct('_id');
     const report = await Report.findOne({ reportId: req.params.reportId, ownerAppointment: { $in: appointments } });
     if (!report) return fail(res, 404, 'Report unavailable.');
-    res.download(require('node:path').resolve(report.storagePath), report.originalFileName);
+    await require('../services/reportStorage').downloadReport(req,res,next,report);
 }));
 module.exports = router;

@@ -7,7 +7,7 @@
     "dev": "node scripts/dev.cjs",
     "start:backend": "npm start --prefix backend",
     "start:frontend": "npm run dev --prefix frontend",
-    "postinstall": "npm ci --prefix frontend --no-audit --no-fund && npm ci --prefix backend --no-audit --no-fund",
+    "postinstall": "npm ci --include=dev --prefix frontend --no-audit --no-fund && npm ci --include=dev --prefix backend --no-audit --no-fund",
     "build": "npm run build --prefix frontend",
     "lint": "npm run lint --prefix frontend",
     "test": "npm test --prefix frontend",
@@ -15,5 +15,8 @@
     "test:e2e": "npm run build && node backend/tests/test_ai_browser.cjs",
     "create-admin": "node backend/scripts/provisionStaff.js create",
     "staff-account": "node backend/scripts/provisionStaff.js"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }

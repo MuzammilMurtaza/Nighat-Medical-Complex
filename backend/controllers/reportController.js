@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const Report = require('../models/Report');
-const path = require('path');
+const { storeReport, unlinkReport, downloadReport } = require('../services/reportStorage');
 const fs = require('fs');
 const { randomUUID } = require('node:crypto');
 const { successResponse, errorResponse } = require('../utils/response');
@@ -10,34 +10,47 @@ let memoryReports = [];
 // Ownership is resolved before multipart parsing.
 const uploadMedicalReport = async (req, res, next) => {
     if (!req.file) return errorResponse(res, 400, 'A PDF, JPEG or PNG file is required.');
-    let signature;
+    let gridFsId;
     try {
-        const handle = await fs.promises.open(req.file.path, 'r');
-        try {
-            signature = Buffer.alloc(8);
-            await handle.read(signature, 0, signature.length, 0);
-        } finally {
-            await handle.close();
+        let signature = req.file.buffer?.subarray(0,8);
+        if (!signature) {
+            const handle = await fs.promises.open(req.file.path, 'r');
+            try {
+                signature = Buffer.alloc(8);
+                await handle.read(signature, 0, signature.length, 0);
+            } finally { await handle.close(); }
         }
         const valid = signature.subarray(0, 5).toString() === '%PDF-' && req.file.mimetype === 'application/pdf'
             || signature.subarray(0, 3).toString('hex') === 'ffd8ff' && /^image\/(p)?jpeg$/.test(req.file.mimetype)
             || signature.toString('hex') === '89504e470d0a1a0a' && req.file.mimetype === 'image/png';
-        if (!valid) {
-            await fs.promises.unlink(req.file.path);
+        const extension = require('node:path').extname(req.file.originalname).toLowerCase();
+        const expected = {'.pdf':'application/pdf','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg'};
+        if (!valid || expected[extension] !== req.file.mimetype.replace('image/pjpeg','image/jpeg')) {
+            if (req.file.path) await fs.promises.unlink(req.file.path);
             return errorResponse(res, 400, 'The file contents do not match a supported report format.');
         }
         const appointment = req.appointment;
+        const reportId = req.reportId || 'REP-' + randomUUID();
+        if (req.file.buffer) gridFsId = await storeReport(req.file.buffer,reportId);
         const report = await Report.create({
-            reportId: 'REP-' + randomUUID(),
+            reportId,
             patientName: appointment.patientName, phone: appointment.phone,
             ownerAppointment: appointment._id, appointmentId: appointment.appointmentId, token: appointment.tokenNumber,
-            originalFileName: req.file.originalname, storedFileName: req.file.filename,
-            mimeType: req.file.mimetype, fileSize: req.file.size, storagePath: req.file.path
+            originalFileName: req.file.originalname, storedFileName: req.file.filename || reportId,
+            mimeType: req.file.mimetype, fileSize: req.file.size, storagePath: req.file.path, gridFsId
         });
         const metadata = { reportId: report.reportId, fileName: report.originalFileName, status: report.status, uploadDate: report.createdAt };
         return res.status(201).json({ success: true, data: metadata, report: metadata });
     } catch (error) {
-        await fs.promises.unlink(req.file.path).catch(() => {});
+        if (req.file.path) await fs.promises.unlink(req.file.path).catch(() => {});
+        if (gridFsId) {
+            // Do not remove a file when the database cannot confirm whether its metadata committed.
+            const referenced = await Report.exists({gridFsId}).catch(()=>undefined);
+            if (referenced === null) await unlinkReport(gridFsId).catch(()=>{});
+        }
+        if (req.reportId && error.code === 11000 && await Report.exists({reportId:req.reportId,ownerAppointment:req.appointment._id})) {
+            return successResponse(res,201,'Report already uploaded',{reportId:req.reportId});
+        }
         next(error);
     }
 };
@@ -47,8 +60,9 @@ const getReports = async (req, res, next) => {
     try {
         let reports = [];
         try {
-            reports = await Report.find().sort({ createdAt: -1 });
+            reports = await Report.find().select('-storagePath -gridFsId').sort({ createdAt: -1 });
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             reports = memoryReports;
         }
 
@@ -80,6 +94,7 @@ const markReportReviewed = async (req, res, next) => {
                 }, { returnDocument:'after' });
             }
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             updated = null;
         }
 
@@ -117,6 +132,7 @@ const downloadReportFile = async (req, res, next) => {
                 report = await Report.findOne({ reportId: id });
             }
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             report = null;
         }
 
@@ -128,12 +144,7 @@ const downloadReportFile = async (req, res, next) => {
             return errorResponse(res, 404, 'Report not found.');
         }
 
-        const filePath = report.storagePath;
-        if (!fs.existsSync(filePath)) {
-            return errorResponse(res, 404, 'Physical report file not found on server.');
-        }
-
-        return res.download(path.resolve(filePath), report.originalFileName);
+        return await downloadReport(req,res,next,report);
     } catch (error) {
         next(error);
     }

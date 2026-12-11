@@ -216,7 +216,7 @@ async function main() {
     assert.equal((await fetch(base+'/api/reports/example/download')).status,401);
     await staff.goto(base+'/admin');
     await staff.getByRole('heading',{name:'Appointment operations'}).waitFor();
-    const screenshots = path.join(root,'docs','final-audit','screenshots',engine);
+    const screenshots = process.env.NMC_BROWSER_SCREENSHOTS || path.join(root,'docs','final-audit','screenshots',engine);
     fs.mkdirSync(screenshots,{recursive:true});
     for (const width of [320,360,390,430,768,1024,1280,1440,1920]) {
         for(const [tab,name] of [[page,'patient'],[staff,'staff']]) {

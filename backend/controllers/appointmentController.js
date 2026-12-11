@@ -77,6 +77,7 @@ const getAppointments = async (req, res, next) => {
         try {
             appointments = await Appointment.find(filter).sort({ createdAt: -1 });
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             appointments = memoryAppointments;
         }
 

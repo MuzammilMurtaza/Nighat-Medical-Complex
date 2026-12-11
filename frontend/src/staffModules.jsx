@@ -1,3 +1,4 @@
+import {ReportDownload} from './reports';
 import React from 'react';
 import {lazy,useState} from 'react';
 import {useMutation,useQueryClient} from '@tanstack/react-query';
@@ -37,7 +38,7 @@ function Collection({title,config,page}){
  const actions=item=>{
    const target=config.path+'/'+encodeURIComponent(item._id||item.reportId);
    if(config.remove)return <Button onClick={()=>setRemove(target)}>Remove</Button>;
-   if(page==='reports')return <div className="flex flex-wrap gap-2"><a className="text-teal underline" href={'/api'+target+'/download'}>Download</a>{item.status!=='reviewed'&&<Button onClick={()=>update(target+'/review','PATCH')}>Mark reviewed</Button>}</div>;
+   if(page==='reports')return <div className="flex flex-wrap gap-2"><ReportDownload href={'/api'+target+'/download'} name={item.originalFileName} size={item.fileSize}>Download</ReportDownload>{item.status!=='reviewed'&&<Button onClick={()=>update(target+'/review','PATCH')}>Mark reviewed</Button>}</div>;
    if(page==='consultations')return <div className="flex gap-2">{['approved','cancelled','completed'].map(status=><Button key={status} onClick={()=>update(target+'/status','PATCH',{status})}>{status}</Button>)}</div>;
    if(page==='emergencies')return <Button onClick={()=>update(target,'PATCH',{status:'resolved'})}>Resolve</Button>;
    if(page==='conversations')return <Button onClick={()=>setConversation(target)}>Open conversation</Button>;

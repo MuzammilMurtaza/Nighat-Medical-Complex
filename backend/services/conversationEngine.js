@@ -248,6 +248,7 @@ async function processConversationWithContext({
         try {
             sessionDoc = await StaffMessage.findOne({ sessionId: sid });
         } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
             sessionDoc = null;
         }
     }
@@ -279,10 +280,12 @@ async function processConversationWithContext({
             try {
                 sessionDoc = await StaffMessage.create(initData);
             } catch (err) {
+                if (process.env.VERCEL === '1') throw err;
                 sessionDoc = { ...initData, _id: `stf_${Date.now()}` };
                 memorySessionStore.set(sid, sessionDoc);
             }
         } else {
+            if (process.env.VERCEL === '1') throw Object.assign(new Error('Clinic database is unavailable.'),{statusCode:503});
             sessionDoc = { ...initData, _id: `stf_${Date.now()}` };
             memorySessionStore.set(sid, sessionDoc);
         }
@@ -1106,8 +1109,12 @@ async function recordAiMessage(sessionDoc, text, options = [], contentType = 'TE
         sessionDoc.markModified('messages');
     }
     if (isDBConnected() && typeof sessionDoc.save === 'function') {
-        await sessionDoc.save().catch(e => console.warn('[ConversationEngine] Save note:', e.name));
+        await sessionDoc.save().catch(e => {
+            if (process.env.VERCEL === '1') throw e;
+            console.warn('[ConversationEngine] Save note:',e.name);
+        });
     } else {
+        if (process.env.VERCEL === '1') throw Object.assign(new Error('Clinic database is unavailable.'),{statusCode:503});
         memorySessionStore.set(sessionDoc.sessionId, sessionDoc);
     }
 

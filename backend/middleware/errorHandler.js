@@ -1,12 +1,13 @@
 const { errorResponse } = require('../utils/response');
 
 const errorHandler = (err, req, res, next) => {
+    if (res.headersSent) return next(err);
     console.error(`[Error Handler] ${err.name || 'Error'}`);
     if (/Mongo|Mongoose/.test(err.name || '') && err.name !== 'ValidationError' && err.code !== 11000) return errorResponse(res,503,'Database operation unavailable. Please retry.');
 
     // Multer file size error
     if (err.code === 'LIMIT_FILE_SIZE') {
-        return errorResponse(res, 400, 'File size exceeds maximum limit of 10MB.');
+        return errorResponse(res, 400, 'File exceeds the configured report upload limit.');
     }
 
     // Mongoose Duplicate Key Error

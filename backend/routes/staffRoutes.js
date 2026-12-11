@@ -38,7 +38,7 @@ function chatWrite(req, res, next) {
     patientChat(req, res, next);
 }
 
-router.post('/chat/message', require('express-rate-limit').rateLimit({ windowMs: 60000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }), chatWrite, handlePatientMessage);
+router.post('/chat/message', require('../middleware/clinicRateLimit')('chat',{ windowMs: 60000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false }), chatWrite, handlePatientMessage);
 router.get('/chat/messages', patientChat, syncPatientChat);
 router.get('/chat/sync', patientChat, syncPatientChat);
 router.post('/handover', chatWrite, requestHandover);

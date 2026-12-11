@@ -107,6 +107,7 @@ const handlePatientMessage = async (req, res, next) => {
                     conversation = await StaffMessage.findOne({ sessionId: sid });
                 }
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 conversation = null;
             }
         }
@@ -138,10 +139,12 @@ const handlePatientMessage = async (req, res, next) => {
                 try {
                     conversation = await StaffMessage.create(initData);
                 } catch (e) {
+                    if (process.env.VERCEL === '1') throw e;
                     conversation = { ...initData, _id: `stf_${Date.now()}` };
                     memoryStaffMessages.unshift(conversation);
                 }
             } else {
+                if (process.env.VERCEL === '1') return errorResponse(res,503,'Clinic database is unavailable.');
                 conversation = { ...initData, _id: `stf_${Date.now()}` };
                 memoryStaffMessages.unshift(conversation);
             }
@@ -203,7 +206,7 @@ const handlePatientMessage = async (req, res, next) => {
         // If in MANUAL mode, stop AI responses
         if (conversation.mode === 'MANUAL') {
             if (isDBConnected() && typeof conversation.save === 'function') {
-                try { await conversation.save(); } catch (e) {}
+                try { await conversation.save(); } catch (e) { if (process.env.VERCEL === '1') throw e; }
             } else {
                 conversation.updatedAt = new Date().toISOString();
             }
@@ -284,6 +287,7 @@ const syncPatientChat = async (req, res, next) => {
                     conversation = await StaffMessage.findOne({ sessionId });
                 }
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 conversation = null;
             }
         }
@@ -360,6 +364,7 @@ const requestHandover = async (req, res, next) => {
             try {
                 if (sid) conversation = await StaffMessage.findOne({ sessionId: sid });
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 conversation = null;
             }
         }
@@ -393,7 +398,7 @@ const requestHandover = async (req, res, next) => {
             conversation.lastSender = 'PATIENT';
             conversation.updatedAt = new Date().toISOString();
             if (isDBConnected() && typeof conversation.save === 'function') {
-                try { await conversation.save(); } catch (e) {}
+                try { await conversation.save(); } catch (e) { if (process.env.VERCEL === '1') throw e; }
             }
         } else {
             const data = {
@@ -414,10 +419,12 @@ const requestHandover = async (req, res, next) => {
                 try {
                     conversation = await StaffMessage.create(data);
                 } catch (e) {
+                    if (process.env.VERCEL === '1') throw e;
                     conversation = { ...data, _id: `stf_${Date.now()}` };
                     memoryStaffMessages.unshift(conversation);
                 }
             } else {
+                if (process.env.VERCEL === '1') return errorResponse(res,503,'Clinic database is unavailable.');
                 conversation = { ...data, _id: `stf_${Date.now()}` };
                 memoryStaffMessages.unshift(conversation);
             }
@@ -437,6 +444,7 @@ const getStaffInbox = async (req, res, next) => {
             try {
                 list = await StaffMessage.find().sort({ updatedAt: -1, createdAt: -1 });
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 list = memoryStaffMessages;
             }
         } else {
@@ -459,6 +467,7 @@ const getStaffConversation = async (req, res, next) => {
             try {
                 conversation = await StaffMessage.findById(id);
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 conversation = null;
             }
         }
@@ -489,6 +498,7 @@ const takeoverConversation = async (req, res, next) => {
             try {
                 conversation = await StaffMessage.findById(id);
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 conversation = null;
             }
         }
@@ -529,7 +539,7 @@ const takeoverConversation = async (req, res, next) => {
         conversation.updatedAt = new Date().toISOString();
 
         if (isDBConnected() && typeof conversation.save === 'function') {
-            try { await conversation.save(); } catch (e) {}
+            try { await conversation.save(); } catch (e) { if (process.env.VERCEL === '1') throw e; }
         }
 
         return successResponse(res, 200, 'Manual Mode activated. AI responses stopped for this patient.', conversation);
@@ -548,6 +558,7 @@ const returnToAI = async (req, res, next) => {
             try {
                 conversation = await StaffMessage.findById(id);
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 conversation = null;
             }
         }
@@ -586,7 +597,7 @@ const returnToAI = async (req, res, next) => {
         conversation.updatedAt = new Date().toISOString();
 
         if (isDBConnected() && typeof conversation.save === 'function') {
-            try { await conversation.save(); } catch (e) {}
+            try { await conversation.save(); } catch (e) { if (process.env.VERCEL === '1') throw e; }
         }
 
         return successResponse(res, 200, 'AI Assistant mode restored. AI replies will resume for this patient.', conversation);
@@ -610,6 +621,7 @@ const sendManualReply = async (req, res, next) => {
             try {
                 conversation = await StaffMessage.findById(id);
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 conversation = null;
             }
         }
@@ -646,7 +658,7 @@ const sendManualReply = async (req, res, next) => {
         conversation.updatedAt = new Date().toISOString();
 
         if (isDBConnected() && typeof conversation.save === 'function') {
-            try { await conversation.save(); } catch (e) {}
+            try { await conversation.save(); } catch (e) { if (process.env.VERCEL === '1') throw e; }
         }
 
         return successResponse(res, 200, 'Manual reply sent to patient successfully', conversation);
@@ -666,6 +678,7 @@ const updateStaffMessageStatus = async (req, res, next) => {
             try {
                 updated = await StaffMessage.findByIdAndUpdate(id, { status, updatedAt: new Date() }, { returnDocument:'after' });
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 updated = null;
             }
         }
@@ -708,10 +721,12 @@ const createEmergencyAlert = async (req, res, next) => {
             try {
                 created = await EmergencyAlert.create(data);
             } catch (e) {
+                if (process.env.VERCEL === '1') throw e;
                 created = { ...data, _id: `emg_${Date.now()}` };
                 memoryEmergencyAlerts.unshift(created);
             }
         } else {
+            if (process.env.VERCEL === '1') return errorResponse(res,503,'Clinic database is unavailable.');
             created = { ...data, _id: `emg_${Date.now()}` };
             memoryEmergencyAlerts.unshift(created);
         }
@@ -729,6 +744,7 @@ const getEmergencyAlerts = async (req, res, next) => {
             try {
                 list = await EmergencyAlert.find().sort({ createdAt: -1 });
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 list = memoryEmergencyAlerts;
             }
         } else {
@@ -750,6 +766,7 @@ const updateEmergencyAlertStatus = async (req, res, next) => {
             try {
                 updated = await EmergencyAlert.findByIdAndUpdate(id, { status }, { returnDocument:'after' });
             } catch (e) {
+            if (process.env.VERCEL === '1') throw e;
                 updated = null;
             }
         }

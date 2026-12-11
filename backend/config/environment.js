@@ -10,6 +10,6 @@ function getMongoOptions() {
         uri = uri.replace('<URL_ENCODED_NEW_PASSWORD>', encodeURIComponent(process.env.MONGODB_PASSWORD));
     }
     if (/[<>]/.test(uri)) throw Object.assign(new Error('Database configuration contains placeholders.'), { code: 'DATABASE_PLACEHOLDER' });
-    return { uri, options: { dbName: isolatedTest ? new URL(isolatedTest).pathname.slice(1) : 'nighat_medical_complex', serverSelectionTimeoutMS: 10000, connectTimeoutMS: 10000, socketTimeoutMS: 20000, maxPoolSize: 10 } };
+    return { uri, options: { dbName: isolatedTest ? new URL(isolatedTest).pathname.slice(1) : 'nighat_medical_complex', serverSelectionTimeoutMS: 10000, connectTimeoutMS: 10000, socketTimeoutMS: 20000, maxPoolSize: process.env.VERCEL === '1' ? 5 : 10, minPoolSize: 0, maxIdleTimeMS: 60000 } };
 }
 module.exports = { getMongoOptions };

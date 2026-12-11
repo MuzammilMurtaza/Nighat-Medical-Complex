@@ -28,7 +28,7 @@ function approve(raw) {
  delete result.assistantInstructions; delete result._id; delete result.__v;
  return result;
 }
-async function getKnowledge() { try { return approve(await getRawKnowledge()); } catch (_) { return approve(defaults()); } }
+async function getKnowledge() { try { return approve(await getRawKnowledge()); } catch (error) { if (process.env.VERCEL === '1') throw error; return approve(defaults()); } }
 function currentKnowledge() { return context.getStore() || approve(defaults()); }
 function info(k = currentKnowledge()) {
  return { clinic: k.organization.name, city: k.location.city || '', address: k.location.address || 'Address not yet verified', phone: k.contact.phone || '', whatsapp: k.contact.whatsapp || '', doctor: bookingDoctor(k)?.name || 'Doctor not yet verified', specialty: k.doctors.map(d => d.specialty).filter(Boolean).join(', ') || 'Specialty not yet verified', timing: k.schedule.verified ? Object.entries(k.schedule.weekly).map(([day,s]) => `${day}: ${s.active ? s.open + '–' + s.close : 'Closed'}`).join('; ') : 'Operating hours not yet verified' };

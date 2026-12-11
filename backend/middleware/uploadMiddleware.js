@@ -2,6 +2,10 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const { cloudReports, transferLimit } = require('../services/reportStorage');
+const configured = Number(process.env.MAX_UPLOAD_SIZE);
+const maxReportBytes = Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured,10 * 1024 * 1024) : 10 * 1024 * 1024;
+const maxUploadBytes = process.env.VERCEL === '1' ? Math.min(maxReportBytes,transferLimit) : maxReportBytes;
 
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
@@ -33,14 +37,14 @@ const fileFilter = (req, file, cb) => {
 };
 
 const uploadReport = multer({
-    storage,
+    storage: cloudReports ? multer.memoryStorage() : storage,
     fileFilter,
     limits: {
         files: 1,
         fields: 10,
         fieldSize: 4096,
-        fileSize: parseInt(process.env.MAX_UPLOAD_SIZE, 10) || 10 * 1024 * 1024 // 10MB
+        fileSize: maxUploadBytes
     }
 });
 
-module.exports = { uploadReport };
+module.exports = { uploadReport, maxUploadBytes, maxReportBytes };

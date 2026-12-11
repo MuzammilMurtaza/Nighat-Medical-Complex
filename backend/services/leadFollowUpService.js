@@ -1,96 +1,55 @@
+const { createHash } = require('node:crypto');
+const mongoose = require('mongoose');
 const AdsLead = require('../models/AdsLead');
 const LeadMessage = require('../models/LeadMessage');
 
-/**
- * Process due follow-ups across all active leads
- */
-const runFollowUpCheck = async () => {
-    try {
-        const now = new Date();
-        const dueLeads = await AdsLead.find({
-            followUpAt: { $lte: now },
-            followUpStatus: 'scheduled',
-            leadStatus: { $nin: ['Closed', 'Not Interested', 'Converted'] }
-        });
-
-        if (!dueLeads || dueLeads.length === 0) return { checked: 0, sent: 0 };
-
-        let sentCount = 0;
-
-        for (const lead of dueLeads) {
-            // Case 1: AI Mode -> Send Automated Follow-Up Message
-            if (lead.conversationMode === 'AI') {
-                const followUpMessage = `Hello ${lead.patientName}! This is Nighat AI Assistant from Nighat Medical Complex. Do you need help with an appointment or would you like to contact clinic staff?`;
-
-                try {
-                    await LeadMessage.create({
-                        leadId: lead._id,
-                        leadCode: lead.leadId,
-                        sender: 'AI',
-                        messageType: 'text',
-                        message: followUpMessage,
-                        platformMessageId: `followup_${Date.now()}`,
-                        timestamp: new Date(),
-                        deliveryStatus: 'sent',
-                        sentBy: 'Nighat AI Assistant',
-                        metadata: { followUp: true, followUpNotes: lead.followUpNotes }
-                    });
-
-                    lead.lastMessage = followUpMessage;
-                    lead.lastMessageAt = new Date();
-                    lead.followUpStatus = 'sent';
-                    lead.leadStatus = 'Follow-Up';
-                    await lead.save();
-                    sentCount++;
-                } catch (e) {
-                    console.error('[Follow-Up] Failed to send AI follow-up:', e.name);
-                }
-            }
-            // Case 2: Manual Mode -> Create Staff Reminder Only
-            else {
-                try {
-                    await LeadMessage.create({
-                        leadId: lead._id,
-                        leadCode: lead.leadId,
-                        sender: 'system',
-                        messageType: 'text',
-                        message: `📌 Staff Follow-Up Reminder: Scheduled follow-up was due at ${lead.followUpAt.toLocaleString()}. Note: ${lead.followUpNotes || 'No notes'}.`,
-                        platformMessageId: `sys_followup_${Date.now()}`,
-                        timestamp: new Date(),
-                        deliveryStatus: 'delivered',
-                        sentBy: 'System Reminder',
-                        metadata: { followUpReminder: true }
-                    });
-
-                    lead.followUpStatus = 'completed';
-                    await lead.save();
-                } catch (e) {}
-            }
+const activeLead = { $nin: ['Closed', 'Not Interested', 'Converted'] };
+async function runFollowUpCheck() {
+    const leads = await AdsLead.find({
+        followUpAt: { $lte:new Date() }, followUpStatus:'scheduled', leadStatus:activeLead
+    }).sort({followUpAt:1,_id:1}).limit(25).lean();
+    let sent = 0;
+    for (const lead of leads) {
+        const identity = createHash('sha256').update(lead._id + ':' + (lead.followUpJobId || lead.followUpAt.toISOString())).digest('hex');
+        const ai = lead.conversationMode === 'AI';
+        const message = ai
+            ? `Hello ${lead.patientName}! This is Nighat AI Assistant from Nighat Medical Complex. Do you need help with an appointment or would you like to contact clinic staff?`
+            : `Staff Follow-Up Reminder: Scheduled follow-up was due at ${lead.followUpAt.toISOString()}. Note: ${lead.followUpNotes || 'No notes'}.`;
+        const match = {_id:lead._id, followUpAt:lead.followUpAt, followUpJobId:lead.followUpJobId || null,
+            followUpStatus:'scheduled', leadStatus:activeLead, conversationMode:lead.conversationMode};
+        if (!await AdsLead.exists(match)) continue;
+        const id = new mongoose.Types.ObjectId(identity.slice(0,24));
+        try {
+            await LeadMessage.updateOne({_id:id}, {$setOnInsert:{
+                leadId:lead._id, leadCode:lead.leadId, sender:ai?'AI':'system',
+                messageType:'text', message, platformMessageId:'followup_'+identity,
+                timestamp:new Date(), createdAt:new Date(), updatedAt:new Date(), deliveryStatus:ai?'sent':'delivered',
+                sentBy:ai?'Nighat AI Assistant':'System Reminder',
+                metadata:ai?{followUp:true,followUpNotes:lead.followUpNotes}:{followUpReminder:true}
+            }}, {upsert:true, timestamps:false, runValidators:true});
+        } catch (error) {
+            if (error.code !== 11000 || !await LeadMessage.exists({_id:id})) throw error;
         }
-
-        return { checked: dueLeads.length, sent: sentCount };
-    } catch (error) {
-        console.error('[Follow-Up Service] Error in runFollowUpCheck:', error.name);
-        return { checked: 0, sent: 0, error: error.message };
+        const result = await AdsLead.updateOne(match,{$set:ai
+            ? {followUpStatus:'sent',leadStatus:'Follow-Up',lastMessage:message,lastMessageAt:new Date()}
+            : {followUpStatus:'completed'}});
+        if (ai && result.modifiedCount) sent++;
     }
-};
+    return {checked:leads.length,sent};
+}
 
-/**
- * Initializes recurring background check every 60 seconds
- */
-const initFollowUpScheduler = () => {
-    let interval;
-    const initial = setTimeout(() => {
-        runFollowUpCheck();
-        interval = setInterval(runFollowUpCheck,60000);
-    },10000);
-    return () => {
-        clearTimeout(initial);
-        clearInterval(interval);
-    };
-};
-
-module.exports = {
-    runFollowUpCheck,
-    initFollowUpScheduler
-};
+function initFollowUpScheduler() {
+    let running = false;
+    async function tick() {
+        if (running) return;
+        running = true;
+        try {
+            if (require('../config/database').getDBStatus()) await runFollowUpCheck();
+        } catch (error) { console.error('[Follow-up]',error.name); }
+        finally { running = false; }
+    }
+    const interval = setInterval(tick,60000).unref();
+    const first = setTimeout(tick,10000).unref();
+    return () => {clearInterval(interval);clearTimeout(first);};
+}
+module.exports = { runFollowUpCheck, initFollowUpScheduler };

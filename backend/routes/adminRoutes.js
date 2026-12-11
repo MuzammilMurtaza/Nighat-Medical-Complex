@@ -4,7 +4,7 @@ const { adminLogin, getMe, adminLogout } = require('../controllers/adminControll
 const { validateAdminLogin } = require('../middleware/validationMiddleware');
 const { protectAdmin } = require('../middleware/authMiddleware');
 
-router.post('/login', require('express-rate-limit').rateLimit({ windowMs: 60000, limit: 10 }), validateAdminLogin, adminLogin);
+router.post('/login', require('../middleware/clinicRateLimit')('admin-login',{ windowMs: 60000, limit: 10 }), validateAdminLogin, adminLogin);
 router.get('/me', protectAdmin, getMe);
 router.post('/logout', protectAdmin, adminLogout);
 

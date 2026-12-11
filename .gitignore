@@ -33,4 +33,4 @@ scratch/
 .qa/
 .redesign-backup/
 .env.*
-!.env.example
+!.env.example.vercel/

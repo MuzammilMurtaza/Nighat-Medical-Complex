@@ -545,7 +545,10 @@ const scheduleFollowUp = async (req, res, next) => {
 
         if (!lead) return errorResponse(res, 404, 'Lead not found.');
 
-        lead.followUpAt = new Date(followUpAt);
+        const due = new Date(followUpAt);
+        if (!Number.isFinite(due.getTime())) return errorResponse(res,400,'Invalid follow-up date.');
+        lead.followUpAt = due;
+        lead.followUpJobId = require('node:crypto').randomUUID();
         lead.followUpStatus = 'scheduled';
         lead.followUpNotes = notes || '';
         lead.leadStatus = 'Follow-Up';
@@ -668,13 +671,43 @@ const deleteLead = async (req, res, next) => {
     }
 };
 
+function hostedLeadStream(res) {
+    const database = require('mongoose').connection.db;
+    const leads = database.collection(AdsLead.collection.name).watch([], {fullDocument:'updateLookup'});
+    const messages = database.collection(LeadMessage.collection.name).watch([{$match:{operationType:'insert'}}]);
+    function publish(type,data) {
+        if (!res.writableEnded && !res.destroyed) res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+    }
+    leads.on('change',change => {
+        if (change.fullDocument) {
+            publish(change.operationType==='insert'?'NEW_LEAD':'UPDATE_LEAD',{lead:change.fullDocument});
+            if (change.updateDescription?.updatedFields?.conversationMode) publish('MODE_CHANGED',{
+                leadId:change.fullDocument.leadId,mode:change.fullDocument.conversationMode
+            });
+        }
+    });
+    messages.on('change',change => {
+        const message = change.fullDocument;
+        if (message) publish('NEW_MESSAGE',{leadId:message.leadCode,message});
+    });
+    for (const stream of [leads,messages]) stream.on('error',()=>res.end());
+    const ping = setInterval(()=>{if (!res.writableEnded) res.write(': keep-alive\n\n');},15000);
+    const timeout = setTimeout(()=>res.end(),45000);
+    res.on('close',()=>{
+        clearInterval(ping);
+        clearTimeout(timeout);
+        for (const stream of [leads,messages]) stream.close().catch(()=>{});
+    });
+}
+
 // 16. GET /api/leads/stream (Server-Sent Events for Real-Time UI Synchronization)
 const leadStream = (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
 
+    if (process.env.VERCEL === '1') return hostedLeadStream(res);
     sseClients.add(res);
 
     const keepAlive = setInterval(() => {

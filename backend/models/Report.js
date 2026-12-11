@@ -50,9 +50,10 @@ const reportSchema = new mongoose.Schema({
         type: Number,
         required: true
     },
+    gridFsId: { type: mongoose.Schema.Types.ObjectId },
     storagePath: {
         type: String,
-        required: true
+        required() { return !this.gridFsId; }
     },
     status: {
         type: String,

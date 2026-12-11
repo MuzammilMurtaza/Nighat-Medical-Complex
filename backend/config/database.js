@@ -21,7 +21,7 @@ async function connectDB() {
             return true;
         } catch (_) {
             console.warn('[Database] Connection unavailable. Check local credentials and Atlas network access. No alternate database is used.');
-            if (!shuttingDown && !retryTimer) retryTimer = setTimeout(() => { retryTimer = null; connectDB(); }, 15000).unref();
+            if (process.env.VERCEL !== '1' && !shuttingDown && !retryTimer) retryTimer = setTimeout(() => { retryTimer = null; connectDB(); }, 15000).unref();
             return false;
         }
     })().finally(() => { pending = null; });
