@@ -15,7 +15,7 @@
     { "source": "/admin/:path*", "destination": "/index.html" }
   ],
   "crons": [
-    { "path": "/api/cron/follow-ups", "schedule": "* * * * *" }
+    { "path": "/api/cron/follow-ups", "schedule": "0 0 * * *" }
   ],
   "headers": [
     {
